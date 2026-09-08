@@ -216,3 +216,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# lunadash runtime state
+data/
+*.db
+*.sqlite3
+.tmp*/
+.pipcache/
+.pip-sandbox/
+.venv-local/

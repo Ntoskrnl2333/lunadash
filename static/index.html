@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>lunadash · 服务器面板</title>
+  <link rel="stylesheet" href="/static/vendor/bootstrap/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/static/vendor/icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+
+  <!-- ============ 全屏认证区 ============ -->
+  <div id="auth-stage" class="auth-stage d-none">
+    <div class="auth-card card shadow">
+      <div class="card-body p-4">
+        <div class="text-center mb-4">
+          <i class="bi bi-hdd-network display-4 text-primary"></i>
+          <h2 class="mt-2 mb-0 fw-bold">lunadash</h2>
+          <p class="text-secondary small mb-0">多服务器统一管理面板</p>
+        </div>
+        <div id="auth-error" class="alert alert-danger d-none py-2 small"></div>
+
+        <!-- 初始化 -->
+        <form id="form-init" class="d-none">
+          <h6 class="fw-bold">首次初始化</h6>
+          <p class="text-secondary small">创建管理员账号，并设置用于加密远程服务器凭据的<strong>主密码</strong>。</p>
+          <div class="mb-2">
+            <label class="form-label small">管理员用户名</label>
+            <input class="form-control" id="init-username" value="admin" autocomplete="username">
+          </div>
+          <div class="mb-2">
+            <label class="form-label small">管理员密码</label>
+            <input type="password" class="form-control" id="init-password" autocomplete="new-password">
+          </div>
+          <div class="mb-3">
+            <label class="form-label small">主密码（加密凭据库，请牢记）</label>
+            <input type="password" class="form-control" id="init-master" autocomplete="new-password">
+            <div class="form-text">主密码丢失将无法解密已保存的服务器凭据</div>
+          </div>
+          <button type="submit" class="btn btn-primary w-100" id="init-submit">初始化并进入</button>
+        </form>
+
+        <!-- 解锁 -->
+        <form id="form-unlock" class="d-none">
+          <h6 class="fw-bold">解锁凭据库</h6>
+          <p class="text-secondary small">面板重启后需输入主密码解锁，才能读取/保存远程服务器凭据。</p>
+          <div class="mb-3">
+            <label class="form-label small">主密码</label>
+            <input type="password" class="form-control" id="unlock-master" autocomplete="current-password">
+          </div>
+          <button type="submit" class="btn btn-warning w-100">解锁</button>
+        </form>
+
+        <!-- 登录 -->
+        <form id="form-login" class="d-none">
+          <div class="mb-2">
+            <label class="form-label small">用户名</label>
+            <input class="form-control" id="login-username" autocomplete="username">
+          </div>
+          <div class="mb-3">
+            <label class="form-label small">密码</label>
+            <input type="password" class="form-control" id="login-password" autocomplete="current-password">
+          </div>
+          <button type="submit" class="btn btn-primary w-100">登录</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 主应用区 ============ -->
+  <div id="app-stage" class="d-none">
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark-subtle border-bottom sticky-top px-3">
+      <span class="navbar-brand fw-bold me-4"><i class="bi bi-hdd-network me-1"></i>lunadash</span>
+      <div class="navbar-nav me-auto flex-row gap-1">
+        <button class="nav-link btn-nav active" data-view="dashboard"><i class="bi bi-grid-1x2 me-1"></i>总览</button>
+        <button class="nav-link btn-nav" data-view="servers"><i class="bi bi-server me-1"></i>服务器</button>
+        <button class="nav-link btn-nav d-none" id="nav-users" data-view="users"><i class="bi bi-people me-1"></i>用户</button>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <button class="btn btn-sm btn-outline-secondary" id="btn-theme" title="切换主题"><i class="bi bi-moon-stars"></i></button>
+        <span class="badge text-bg-secondary d-none" id="vault-badge"><i class="bi bi-shield-lock me-1"></i>已锁定</span>
+        <div class="dropdown">
+          <button class="btn btn-sm btn-outline-light dropdown-toggle" data-bs-toggle="dropdown">
+            <i class="bi bi-person-circle me-1"></i><span id="nav-user">-</span>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><button class="dropdown-item" id="btn-logout"><i class="bi bi-box-arrow-right me-1"></i>退出登录</button></li>
+          </ul>
+        </div>
+      </div>
+    </nav>
+
+    <main class="container-fluid px-3 py-3">
+      <div id="view-dashboard" class="view"></div>
+      <div id="view-servers" class="view d-none"></div>
+      <div id="view-users" class="view d-none"></div>
+    </main>
+  </div>
+
+  <!-- Modal 容器 -->
+  <div id="modal-root"></div>
+
+  <script src="/static/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+  <script src="/static/vendor/echarts/echarts.min.js"></script>
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

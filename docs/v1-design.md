@@ -1,0 +1,114 @@
+# lunadash v1 设计定稿
+
+> 来源：/grill-me 四轮需求盘问（2025）。本文档是唯一权威需求基线，开发以此为据。
+
+## 1. 定位
+
+跨平台（面板自身可跑 Windows / Linux）的多服务器管理面板：远程监控大盘、
+SSH 终端、文件管理、容器管理、告警、多用户权限。单进程 FastAPI 应用，
+无打包器、无编译步骤，源码运行 + 一键启动脚本 + systemd/nssm 服务模板。
+
+## 2. 技术栈（定稿）
+
+- 后端：Python 3.11+，FastAPI + Uvicorn，SQLite（SQLAlchemy），Pydantic v2
+- SSH：AsyncSSH / paramiko（终端 WebSocket 会话、远程指令、SFTP 文件）
+- Windows：pywinrm（WinRM over HTTP/HTTPS）
+- Docker：docker SDK over TCP/TLS 或 SSH context
+- 加密：cryptography（Fernet，凭据库主密码派生密钥）
+- 采集 agent：Python 单文件（psutil），HTTP/WS 上报；同机内置模拟 agent
+- 前端：Bootstrap 5.3 + Bootstrap Icons + ECharts + xterm.js，原生 ES Modules，
+  静态文件由 FastAPI 伺服；REST + WebSocket；中文界面，亮/暗主题切换
+- 认证：JWT（access + refresh），BCrypt 密码哈希，HttpOnly cookie 存储
+
+## 3. 领域模型
+
+- User：id、username、password_hash、role(admin|operator)、enabled、created_at
+- Server：id、name、host、port、kind(linux|windows|mock)、auth 方式、凭据密文、
+  授权用户列表（多对多）、标签/分组、enabled、last_seen、online
+- CredentialVault：master-key(Fernet) 加密的 SSH 私钥/密码/WinRM 凭据/Docker 凭据
+- Container 记录：由 daemon 实时查询，不落库
+- AlertRule：server/scope、metric、op、threshold、duration、enabled、webhook
+- AlertEvent：触发历史、状态(triggered|recovered)、ack
+- AuditLog：谁在何时对哪台服务器做了什么（登录、指令、文件、容器操作）
+
+授权规则（定稿）：
+- admin：全部服务器 + 用户/服务器/凭据/告警规则管理
+- operator：只能访问被授权（勾选）的服务器，在授权机上拥有完整操作权
+- v1 不做功能级细分（只读开关留待 v2）
+
+## 4. 采集架构（>100 台）
+
+目标机上的 **agent** 负责采样上报，面板 **SSH/WinRM 只发管理指令**（不轮询指标）：
+
+- agent 协议：POST /api/agent/push，JSON {host_id, ts, metrics{...}, containers[]}
+- agent 心跳：每 5s 上报一次；面板端 `last_seen` > 15s 判定 offline 并触发告警
+- 面板侧仅维护最近 ~30min 的环形内存缓冲（每台每指标 360 点），不落历史库
+- 真实 agent：`agents/lunadash-agent.py` 单文件（psutil + requests/urllib），
+  systemd / nssm 自启模板；Windows 与 Linux 均支持
+- 模拟 agent：面板内置线程，为每个 mock 节点按正弦+噪声生成动态指标，
+  使大盘/详情/告警全流程可演示
+
+架构预留：采集器接口 `collector.Protocol` 抽象，未来可插拔 agentless / 外部时序库。
+
+## 5. 安全（生产级）
+
+- 首次启动：创建 admin、设置主密码 → 用 scrypt 派生 Fernet key 加密全部远程凭据
+- 凭据密文存 SQLite；主密码不落盘；重启后需解锁（CLI 参数 / 解锁页 / 环境变量三种）
+- JWT access 15min / refresh 7d，HttpOnly + SameSite=Lax；登录失败限速
+- 所有高危操作（执行指令/文件写/容器变更/凭据增删）写 AuditLog
+- 面板自身无外网暴露要求时建议内网 + 反向代理 TLS
+
+## 6. 页面与功能清单（v1）
+
+| 页面 | 路由 | 内容 | 深度 |
+|---|---|---|---|
+| 登录/解锁 | /login, /unlock | 登录、主密码解锁 | 深 |
+| 总览大盘 | / | 全部服务器卡片：在线状态、CPU/内存/磁盘/网络迷你图、告警角标 | 深 |
+| 服务器列表管理 | /servers | 增删改查、授权用户勾选、分组、连接测试 | 深 |
+| 单机详情-概览 | /server/{id} | ECharts 实时曲线（4 项）、系统信息、在线时长 | 深 |
+| 单机-进程 | /server/{id}#process | 进程列表、CPU/内存排序、结束进程 | 深（Linux）/ 浅（Windows 列表） |
+| 单机-终端 | /server/{id}#terminal | xterm.js + WebSocket SSH 会话（Linux） | 深 |
+| 单机-文件 | /server/{id}#files | SFTP 浏览/上传/下载/在线编辑/重命名/删除（Linux） | 深 |
+| 单机-容器 | /server/{id}#containers | 容器列表、启停/重启、日志流（Linux docker） | 浅（可演示） |
+| 单机-服务 | /server/{id}#services | WinRM：服务启停、进程、事件日志摘要 | 浅 |
+| 告警 | /alerts | 规则 CRUD、触发历史、确认、Webhook 测试 | 深 |
+| 审计 | /audit | AuditLog 查询过滤 | 深 |
+| 设置 | /settings | 用户管理、我的凭据、主题、agent 部署指引 | 深 |
+
+v2（占位路由 + 明确不做）：模板库一键部署（Nginx/PHP、PostgreSQL 模板已在模板清单，
+v2 首个迭代）、Windows 文件管理、历史曲线、远程桌面。
+
+## 7. 目录结构（定稿）
+
+```
+lunadash/
+├─ app/
+│  ├─ main.py            # FastAPI 入口、路由挂载、静态文件
+│  ├─ config.py          # 路径、监听、密钥
+│  ├─ db.py              # SQLAlchemy engine/session
+│  ├─ models.py          # ORM
+│  ├─ schemas.py         # Pydantic
+│  ├─ security.py        # 密码哈希、JWT、Fernet 库、主密码解锁
+│  ├─ deps.py            # 依赖注入（当前用户、权限、解锁校验）
+│  ├─ api/               # auth/users/servers/metrics/alerts/audit/terminal/files/docker/winrm
+│  ├─ core/              # 采集协议、环形缓冲、告警引擎、审计
+│  ├─ connectors/        # ssh.py / sftp.py / winrm.py / docker.py / mock.py
+│  └─ vault.py
+├─ agents/lunadash-agent.py   # 单文件真实 agent
+├─ static/               # bootstrap/echarts/xterm 本地副本 + css + js(ES modules)
+│  ├─ js/ app.js dashboard.js server.js terminal.js files.js ...
+├─ templates/            # index.html 及各页壳
+├─ scripts/              # start.bat / start.sh / systemd / nssm 模板
+├─ docs/v1-design.md
+└─ README.md
+```
+
+## 8. 验收标准（v1 完成定义）
+
+1. 首次启动 → 建 admin + 主密码 → 解锁 → 能登录
+2. 内置 2~3 台 mock 节点，大盘曲线动态刷新，无真实网络依赖可全流程演示
+3. 阈值告警能触发/恢复，站内通知 + Webhook（本地 echo server 可验）
+4. 加一台真实 Linux：SSH 密钥凭据入加密库 → 测试连接 → 终端可交互 → 文件可浏览编辑
+5. operator 看不到未授权服务器；admin 增删用户/授权即时生效
+6. 高危操作可在审计页查到
+7. 双平台启动脚本可用（Windows 实测 .bat，Linux 给 .sh + systemd 模板）

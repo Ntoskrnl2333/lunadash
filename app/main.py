@@ -1,0 +1,64 @@
+"""FastAPI application assembly."""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from .api import auth, metrics, servers, setup, users
+from .config import settings
+from .core.mock_agent import MockAgent
+from .db import init_db
+from .security import vault
+
+_mock_thread: MockAgent | None = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global _mock_thread
+    init_db()
+    # Auto-unlock when the operator configured the master password via env.
+    if not vault.exists() and settings.master_password_env:
+        vault.init(settings.master_password_env)
+    if vault.exists() and not vault.unlocked() and settings.master_password_env:
+        vault.unlock(settings.master_password_env)
+    _mock_thread = MockAgent()
+    _mock_thread.start()
+    yield
+    if _mock_thread is not None:
+        _mock_thread.stop()
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="lunadash", version="0.1.0", lifespan=lifespan)
+
+    app.include_router(setup.router, prefix="/api")
+    app.include_router(auth.router, prefix="/api")
+    app.include_router(users.router, prefix="/api")
+    app.include_router(servers.router, prefix="/api")
+    app.include_router(metrics.router, prefix="/api")
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"ok": True, "vault_locked": not vault.unlocked()}
+
+    static_dir = settings.static_dir
+    if static_dir.exists():
+        app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+        @app.get("/")
+        def index() -> FileResponse:
+            return FileResponse(str(static_dir / "index.html"))
+
+    return app
+
+
+app = create_app()
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("app.main:app", host=settings.host, port=settings.port, reload=False)

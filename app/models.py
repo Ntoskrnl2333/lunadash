@@ -1,6 +1,7 @@
 """ORM models (v1 tables; alert/audit tables arrive with their milestones)."""
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timezone
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Table, Column
@@ -11,6 +12,10 @@ from .db import Base
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _new_instance_id() -> str:
+    return "i-" + secrets.token_hex(8)
 
 
 # Many-to-many: users <-> servers they are allowed to operate.
@@ -54,7 +59,16 @@ class Server(Base):
     sysinfo: Mapped[str] = mapped_column(String(1024), default="{}")  # JSON: os/arch/kernel/hostname
     # For real servers only: which connector profile to use
     connector: Mapped[str] = mapped_column(String(32), default="ssh")  # ssh | winrm | docker
-    # Encrypted blob (Fernet) held in vault table? -> see Credential
+    # EC2-like instance attributes
+    instance_id: Mapped[str] = mapped_column(String(32), unique=True, index=True, default=_new_instance_id)
+    instance_type: Mapped[str] = mapped_column(String(32), default="t3.micro")
+    zone: Mapped[str] = mapped_column(String(64), default="")
+    public_ip: Mapped[str] = mapped_column(String(64), default="")
+    # SSH / WinRM credential profile (encrypted through the vault)
+    ssh_username: Mapped[str] = mapped_column(String(64), default="root")
+    auth_type: Mapped[str] = mapped_column(String(16), default="password")  # password | key
+    password_enc: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    private_key_enc: Mapped[str | None] = mapped_column(String(8192), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     allowed_users: Mapped[list[User]] = relationship(

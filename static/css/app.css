@@ -55,3 +55,115 @@ body {
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.8rem; font-size: 0.85rem; }
 .kv dt { color: var(--bs-secondary-color); }
 .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; word-break: break-all; }
+
+/* ---- instances (AWS EC2 console style) ---- */
+.instances-title { letter-spacing: 0.01em; }
+.instances-updated { font-variant-numeric: tabular-nums; }
+.instances-filter .filter-sets { flex: 0 0 auto; width: 180px; }
+.instances-filter .instances-search { flex: 1 1 260px; max-width: 560px; }
+.instances-filter-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.instances-table-card { overflow: hidden; }
+
+.aws-table { margin-bottom: 0; font-size: 0.8125rem; }
+.aws-table thead th {
+  padding: 0.5rem 0.55rem;
+  background: var(--bs-tertiary-bg);
+  border-bottom: 1px solid var(--bs-border-color);
+  color: var(--bs-secondary-color);
+  font-size: 0.67rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.aws-table tbody td {
+  padding: 0.43rem 0.55rem;
+  border-color: var(--bs-border-color);
+  vertical-align: middle;
+}
+.aws-table tbody tr { cursor: pointer; }
+.aws-table tbody tr.selected > td { background: rgba(13, 110, 253, 0.13); }
+.aws-table tbody tr.selected > td:first-child { box-shadow: inset 3px 0 0 var(--bs-primary); }
+.aws-table .col-check { width: 34px; }
+.aws-table .instance-name { font-weight: 600; }
+.instance-tag { padding: 0.2em 0.45em; font-size: 0.62rem; font-weight: 500; }
+.mono {
+  font-family: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+.state-label { display: inline-flex; align-items: center; font-size: 0.8rem; }
+.state-running { color: var(--bs-success); }
+.state-stopped { color: var(--bs-danger); }
+
+/* ---- instance info cards ---- */
+.instance-info-cards .instance-info-card {
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+}
+.instance-info-cards .card-header {
+  background: transparent;
+  border-bottom: 1px solid var(--bs-border-color);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.instance-info-cards .card-body { font-size: 0.83rem; }
+.info-icon-warning { color: #e0a800; }
+.health-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #28a745;
+  box-shadow: 0 0 7px #28a74599;
+}
+.health-ok { color: var(--bs-success); font-size: 0.8rem; font-weight: 600; }
+
+/* ---- xterm terminal modal (full-screen dark) ---- */
+.terminal-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  background: #0b0e14;
+  border: 0;
+  color: #d6dbe5;
+}
+.terminal-modal .modal-header.terminal-header {
+  flex: 0 0 auto;
+  background: #11151d;
+  border-bottom: 1px solid #232936;
+  color: #e6ebf5;
+}
+.terminal-modal .modal-body.terminal-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #0b0e14;
+}
+.terminal-modal .modal-footer.terminal-footer {
+  flex: 0 0 auto;
+  background: #0b0e14;
+  border-top: 1px solid #1e2430;
+  color: #7f8a9e;
+}
+.terminal-host {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 6px 8px;
+}
+.terminal-host .xterm { height: 100%; }
+.terminal-status {
+  max-width: 320px;
+  overflow: hidden;
+  color: #8b96ab;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.terminal-modal .status-dot.pending { background: #e0af68; box-shadow: 0 0 6px #e0af6899; }
+.terminal-title-wrap { min-width: 0; }
+.terminal-title-wrap strong { max-width: 40vw; }
+.terminal-footer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

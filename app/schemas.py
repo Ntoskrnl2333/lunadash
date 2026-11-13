@@ -51,11 +51,16 @@ class ServerBase(BaseModel):
     kind: str = "linux"  # linux | windows | mock
     group: str = ""
     connector: str = "ssh"
+    instance_type: str = "t3.micro"
+    zone: str = ""
+    public_ip: str = ""
+
 
 
 class ServerCreate(ServerBase):
     allowed_user_ids: list[int] = Field(default_factory=list)
     # Real credentials are stored only when vault is unlocked.
+    auth_type: str = "password"  # password | key
     username: str | None = None
     password: str | None = None
     private_key: str | None = None
@@ -71,6 +76,13 @@ class ServerUpdate(BaseModel):
     connector: str | None = None
     enabled: bool | None = None
     allowed_user_ids: list[int] | None = None
+    instance_type: str | None = None
+    zone: str | None = None
+    public_ip: str | None = None
+    ssh_username: str | None = None
+    auth_type: str | None = None
+    password: str | None = None
+    private_key: str | None = None
 
 
 class ServerOut(ORMModel):

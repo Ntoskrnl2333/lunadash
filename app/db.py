@@ -39,6 +39,20 @@ _SERVER_COLUMNS = {
     "private_key_enc": "VARCHAR(8192)",
 }
 
+# Old demo seeds (connector=mock) carried AWS-style values from the first
+# release. Normalise them to the vendor-neutral presets. Only mock nodes are
+# touched; real/self-managed nodes keep whatever the operator stored.
+_AWS_SEED_SPECS = {
+    "t3.micro": "2 vCPU / 4 GB",
+    "t3.medium": "4 vCPU / 8 GB",
+    "m5.large": "8 vCPU / 16 GB",
+}
+_AWS_SEED_ZONES = {
+    "ap-northeast-1a": "可用区 A",
+    "ap-northeast-1b": "可用区 B",
+    "ap-northeast-1c": "默认",
+}
+
 
 def _migrate_sqlite() -> None:
     with engine.connect() as conn:
@@ -56,6 +70,16 @@ def _migrate_sqlite() -> None:
         conn.exec_driver_sql(
             "CREATE UNIQUE INDEX IF NOT EXISTS ix_servers_instance_id ON servers (instance_id)"
         )
+        for old_value, new_value in _AWS_SEED_SPECS.items():
+            conn.exec_driver_sql(
+                "UPDATE servers SET instance_type = ? WHERE connector = 'mock' AND instance_type = ?",
+                (new_value, old_value),
+            )
+        for old_value, new_value in _AWS_SEED_ZONES.items():
+            conn.exec_driver_sql(
+                "UPDATE servers SET zone = ? WHERE connector = 'mock' AND zone = ?",
+                (new_value, old_value),
+            )
         conn.commit()
 
 

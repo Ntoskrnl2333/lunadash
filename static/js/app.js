@@ -2,7 +2,7 @@
 
 import { api, showToast } from "./common.js";
 import { DashboardView } from "./views/dashboard.js";
-import { ServersView } from "./views/servers.js";
+import { InstancesView } from "./views/instances.js";
 import { UsersView } from "./views/users.js";
 import { openVaultModal } from "./views/vault.js";
 
@@ -17,7 +17,7 @@ const views = {
   dashboard: new DashboardView(document.getElementById("view-dashboard"), {
     getVaultLocked: () => vaultLocked,
   }),
-  servers: new ServersView(document.getElementById("view-servers")),
+  instances: new InstancesView(document.getElementById("view-instances")),
   users: new UsersView(document.getElementById("view-users")),
 };
 let activeView = "dashboard";
@@ -87,7 +87,7 @@ async function enterApp(user) {
   document.getElementById("nav-user").textContent = user.username;
   const navUsers = document.getElementById("nav-users");
   navUsers.classList.toggle("d-none", user.role !== "admin");
-  document.querySelectorAll(".btn-nav[data-view='servers'], .btn-nav[data-view='users']")
+  document.querySelectorAll(".btn-nav[data-view='instances'], .btn-nav[data-view='users']")
     .forEach((b) => b.classList.toggle("d-none", user.role !== "admin" && b.dataset.view !== "dashboard"));
 
   await refreshVaultBadge();

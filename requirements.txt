@@ -7,7 +7,7 @@ cryptography>=42
 bcrypt>=4.1
 
 # --- added in later milestones ---
-# asyncssh          # SSH terminal / remote exec
+asyncssh>=2.14      # SSH terminal / remote exec
 # paramiko          # SFTP file management (or asyncssh sftp)
 # pywinrm           # Windows WinRM connector
 # docker            # docker daemon client

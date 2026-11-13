@@ -112,3 +112,26 @@ lunadash/
 5. operator 看不到未授权服务器；admin 增删用户/授权即时生效
 6. 高危操作可在审计页查到
 7. 双平台启动脚本可用（Windows 实测 .bat，Linux 给 .sh + systemd 模板）
+
+## 9. 实现状态（滚动更新）
+
+### M0 — 可运行骨架 ✅
+首次初始化 / 主密码加密凭据库 / JWT 登录 / 两级角色 / 服务器 CRUD 与授权 /
+mock 节点实时大盘（ECharts）/ 双平台启动脚本。
+
+### M1 — AWS 风格实例浏览 + SSH 终端 ✅（2026-11）
+- 实例浏览页（仿 AWS EC2 控制台）：实例表格（名称/实例ID/状态/类型/可用区/公有IP/状态检查）、
+  搜索过滤、勾选与批量按钮、实例状态与操作下拉、启动新实例/编辑模态、底部三张告警/健康卡。
+- 实例模型扩展：`instance_id`（自动 `i-` + 16 hex）、`instance_type`、`zone`、`public_ip`、
+  `ssh_username`、`auth_type`、`password_enc`、`private_key_enc`；旧 sqlite 自动 ALTER 补列并回填
+  `instance_id`（`app/db.py::_migrate_sqlite`）。
+- WebSocket SSH 终端：`/ws/servers/{id}/terminal`，cookie 鉴权 + 整机授权；
+  asyncssh 真实 SSH（密码/私钥，`known_hosts=None` 内网信任模型）与内置 mock shell；
+  客户端 JSON 帧 data/resize，服务端文本输出 + ready/error/exit 控制帧；
+  关闭码 4401/4403/4404/4423/1011 与 UI 提示一一对应。
+- 验证：`scripts/e2e_m1.py`（24/24：实例字段、凭据加密保存/锁定拒绝、WS mock 终端
+  ready/回显/echo/exit）与 `scripts/test_terminal.py`（13/13）均在合入后的隔离实例通过。
+- 未实测：真实 SSH 成功路径与私钥认证（本地无可登录目标机），错误路径已覆盖。
+
+### M2 — 待做
+Linux 文件管理（SFTP）、Docker 容器生命周期/日志、真实 agent（`agents/lunadash-agent.py`）。

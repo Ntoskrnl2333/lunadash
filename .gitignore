@@ -219,6 +219,7 @@ __marimo__/
 
 # lunadash runtime state
 data/
+data-*/
 *.db
 *.sqlite3
 .tmp*/

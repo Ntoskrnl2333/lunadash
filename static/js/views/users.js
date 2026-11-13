@@ -1,6 +1,7 @@
 // User management view (admin).
 
-import { api, el, escapeHtml } from "../common.js";
+import { api, el, escapeHtml, showToast } from "../common.js";
+import { createPicker } from "../components/picker.js";
 import { openModal, modalErrorBox } from "../ui.js";
 
 export class UsersView {
@@ -55,9 +56,30 @@ export class UsersView {
         el("div", { class: "btn-group btn-group-sm" },
           el("button", { class: "btn btn-outline-primary", title: "编辑", onclick: () => this.editModal(u) },
             el("i", { class: "bi bi-pencil" })),
+          el("button", { class: "btn btn-outline-danger btn-delete-user", title: "删除用户", onclick: () => this.del(u) },
+            el("i", { class: "bi bi-trash" })),
         ),
       ),
     );
+  }
+
+  async del(u) {
+    const err = modalErrorBox();
+    const body = el("div", {},
+      err,
+      el("p", { class: "mb-0" }, `确定删除用户「${escapeHtml(u.username)}」？其服务器授权会一并移除，不可恢复。`),
+    );
+    await openModal({
+      title: "删除用户",
+      body,
+      okText: "删除",
+      danger: true,
+      onOk: async () => {
+        await api(`/api/users/${u.id}`, { method: "DELETE" });
+        showToast(`用户「${u.username}」已删除`, "success");
+        this.refresh();
+      },
+    });
   }
 
   editModal(u) {
@@ -76,18 +98,31 @@ export class UsersView {
     const enabledSel = el("select", { class: "form-select form-select-sm" },
       [el("option", { value: "1", selected: u?.enabled !== false }, "启用"), el("option", { value: "0", selected: u?.enabled === false }, "禁用")],
     );
-    // server grants (only relevant for operators)
+    // server grants (operators only) — searchable multi-select picker
     const grantWrap = el("div", {});
+    let serverPicker = null;
+    const grantHint = el("div", { class: "text-secondary small mb-1" }, "管理员自动拥有全部服务器权限");
     const rebuild = () => {
       grantWrap.innerHTML = "";
-      if (roleSel.value !== "operator") { grantWrap.append(el("div", { class: "text-secondary small mb-1" }, "管理员自动拥有全部服务器权限")); return; }
-      const checked = new Set(u?.server_ids || []);
-      grantWrap.append(el("div", { class: "small text-secondary mb-1" }, "授权服务器："));
-      const list = this.servers.map((s) => el("div", { class: "form-check form-check-inline" },
-        el("input", { type: "checkbox", class: "form-check-input", id: `sg-${s.id}`, checked: checked.has(s.id) }),
-        el("label", { class: "form-check-label small", for: `sg-${s.id}` }, s.name),
-      ));
-      grantWrap.append(...list);
+      if (serverPicker) { serverPicker.destroy(); serverPicker = null; }
+      grantWrap.append(grantHint);
+      if (roleSel.value !== "operator") return;
+      serverPicker = createPicker({
+        items: this.servers.map((s) => ({
+          value: s.id,
+          label: s.name,
+          sublabel: [s.instance_id, s.host].filter(Boolean).join(" · "),
+        })),
+        value: u?.server_ids || [],
+        multiple: true,
+        placeholder: "搜索并选择实例…",
+        searchPlaceholder: "搜索实例名称 / ID / IP…",
+        emptyText: "没有可授权的实例",
+      });
+      grantWrap.append(
+        el("div", { class: "small text-secondary mb-1" }, "授权服务器："),
+        serverPicker.el,
+      );
     };
     roleSel.onchange = rebuild;
     rebuild();
@@ -106,7 +141,7 @@ export class UsersView {
         const payload = {
           username: username.querySelector("input").value.trim(),
           role: roleSel.value,
-          server_ids: [...grantWrap.querySelectorAll("input:checked")].map((c) => Number(c.id.split("-")[1])),
+          server_ids: (roleSel.value === "operator" && serverPicker) ? serverPicker.getValue() : [],
         };
         const pwd = password.querySelector("input").value;
         if (!isEdit) {

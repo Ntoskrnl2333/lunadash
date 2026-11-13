@@ -2,6 +2,7 @@
 
 import { api, el, escapeHtml, fmtTime, showToast } from "../common.js";
 import { openModal, modalErrorBox } from "../ui.js";
+import { createPicker } from "../components/picker.js";
 import { openVaultModal } from "./vault.js";
 import { openTerminalModal } from "./terminal.js";
 
@@ -588,21 +589,16 @@ export class InstancesView {
     kindSel.addEventListener("change", syncConnector);
     syncConnector();
 
-    const allowedIds = new Set(s?.allowed_user_ids || []);
+// operators allowed to operate this instance — searchable multi-select picker
     const operators = this.users.filter((u) => u.role === "operator");
-    const userChecks = el("div", { class: "d-flex flex-wrap gap-3" },
-      ...(operators.length
-        ? operators.map((u) => {
-          const inputId = `grant-instance-${u.id}`;
-          const checkbox = el("input", { type: "checkbox", class: "form-check-input", id: inputId });
-          checkbox.checked = allowedIds.has(u.id);
-          return el("div", { class: "form-check form-check-inline m-0" },
-            checkbox,
-            el("label", { class: "form-check-label small", for: inputId }, u.username),
-          );
-        })
-        : [el("div", { class: "small text-secondary" }, "暂无可授权的操作员")]),
-    );
+    const userPicker = createPicker({
+      items: operators.map((u) => ({ value: u.id, label: u.username, sublabel: "操作员" })),
+      value: s?.allowed_user_ids || [],
+      multiple: true,
+      placeholder: operators.length ? "搜索并选择操作员…" : "暂无可授权的操作员",
+      searchPlaceholder: "搜索用户名…",
+      emptyText: "暂无可授权的操作员",
+    });
 
     const body = el("div", {},
       err,
@@ -622,7 +618,7 @@ export class InstancesView {
         keyWrap,
         el("div", { class: "col-12" },
           el("label", { class: "form-label small mb-1" }, "授权给操作员"),
-          userChecks),
+          userPicker.el),
       ),
       el("div", { class: "form-text mt-2" },
         "模拟实例（类型 mock）无需凭据即可打开终端；真实实例的密码/私钥需在凭据库解锁状态下才会加密保存。"),
@@ -654,8 +650,7 @@ export class InstancesView {
           kind,
           group: groupInput.value.trim(),
           connector,
-          allowed_user_ids: [...userChecks.querySelectorAll("input[type=checkbox]:checked")]
-            .map((checkbox) => Number(checkbox.id.split("-").pop())),
+          allowed_user_ids: userPicker.getValue(),
           username: usernameInput.value.trim() || "root",
           auth_type: authSel.value,
           instance_type: typeSel.value,

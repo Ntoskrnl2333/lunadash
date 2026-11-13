@@ -132,6 +132,14 @@ mock 节点实时大盘（ECharts）/ 双平台启动脚本。
 - 验证：`scripts/e2e_m1.py`（24/24：实例字段、凭据加密保存/锁定拒绝、WS mock 终端
   ready/回显/echo/exit）与 `scripts/test_terminal.py`（13/13）均在合入后的隔离实例通过。
 - 未实测：真实 SSH 成功路径与私钥认证（本地无可登录目标机），错误路径已覆盖。
+- 选择器控件：`static/js/components/picker.js`（无依赖、Bootstrap 风格），支持单选/多选、
+  关键字搜索、芯片式已选展示、全选/清空、键盘操作、fixed 定位（模态框内不被裁剪）；
+  已用于「实例 → 授权操作员」与「用户 → 授权实例」两处。
+- 用户删除：`DELETE /api/users/{id}`，管理员专用；禁止删除自己、禁止删除最后一个启用
+  管理员；删除时 SQLAlchemy 自动清理 server_users 授权关联；前端行内删除按钮 + 确认框。
+- 验证补充：`scripts/e2e_users.py`（11/11：删除操作员、删除后无法登录、自删 400、
+  删除第二管理员、未知用户 404）；选择器经 jsdom 行为测试（多选/搜索/芯片/全选清空/
+  单选/ESC 关闭）全绿。
 
 ### M2 — 待做
 Linux 文件管理（SFTP）、Docker 容器生命周期/日志、真实 agent（`agents/lunadash-agent.py`）。

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -100,6 +100,31 @@ def update_user(
         u.servers = list(db.scalars(select(Server).where(Server.id.in_(payload.server_ids))).all())
     db.commit()
     return _user_out(u, [s.id for s in u.servers])
+
+
+@router.delete("/{user_id}")
+def delete_user(
+    user_id: int,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Delete a user. Guards: cannot delete yourself, cannot remove the last admin."""
+    u = db.get(User, user_id)
+    if u is None:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if u.id == admin.id:
+        raise HTTPException(status_code=400, detail="不能删除当前登录账号")
+    if u.role == "admin":
+        admin_count = db.scalar(
+            select(func.count()).select_from(User).where(User.role == "admin", User.enabled.is_(True))
+        ) or 0
+        if admin_count <= 1:
+            raise HTTPException(status_code=400, detail="不能删除最后一个管理员")
+
+    # secondary-table rows (server grants) are removed by SQLAlchemy on delete
+    db.delete(u)
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/me/servers")

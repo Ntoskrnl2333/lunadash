@@ -51,7 +51,7 @@ class ServerBase(BaseModel):
     kind: str = "linux"  # linux | windows | mock
     group: str = ""
     connector: str = "ssh"
-    instance_type: str = "t3.micro"
+    instance_type: str = "2 vCPU / 4 GB"
     zone: str = ""
     public_ip: str = ""
 

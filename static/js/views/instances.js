@@ -1,4 +1,6 @@
 // AWS EC2 console-style instance browser (admin) + xterm terminal entry point.
+// Visual/layout inspiration only: instance specs and zones stay vendor-neutral
+// free-form values (editable text) so the same UI fits any provider or on-prem.
 
 import { api, el, escapeHtml, fmtTime, showToast } from "../common.js";
 import { openModal, modalErrorBox } from "../ui.js";
@@ -6,13 +8,17 @@ import { createPicker } from "../components/picker.js";
 import { openVaultModal } from "./vault.js";
 import { openTerminalModal } from "./terminal.js";
 
-const INSTANCE_TYPES = ["t3.micro", "t3.small", "t3.medium", "t3.large", "m5.large", "c6g.medium"];
-const ZONES = [
-  "ap-northeast-1a", "ap-northeast-1b", "ap-northeast-1c",
-  "ap-southeast-1a", "ap-southeast-1b",
-  "us-east-1a", "us-east-1b",
-  "cn-hangzhou-a", "cn-hangzhou-b",
+// Vendor-neutral resource specs and zones. These are suggestions only — the
+// fields are free-form text, so any provider's naming still works.
+const SPEC_PRESETS = [
+  "1 vCPU / 1 GB",
+  "2 vCPU / 4 GB",
+  "4 vCPU / 8 GB",
+  "8 vCPU / 16 GB",
+  "16 vCPU / 32 GB",
 ];
+const ZONE_PRESETS = ["默认", "可用区 A", "可用区 B", "机房 1", "机房 2", "本地 / 内网"];
+const DEFAULT_SPEC = "2 vCPU / 4 GB";
 const KINDS = ["linux", "windows", "mock"];
 const CONNECTORS = ["ssh", "winrm", "docker", "mock"];
 const AUTH_TYPES = [
@@ -40,6 +46,16 @@ function formField(label, control, colClass = "col-12 col-md-6") {
     el("label", { class: "form-label small mb-1" }, label),
     control,
   );
+}
+
+let presetSeq = 0;
+function presetInput(presets, value = "", placeholder = "") {
+  const id = `ld-preset-${++presetSeq}`;
+  const input = textInput(value, { placeholder });
+  input.setAttribute("list", id);
+  const datalist = el("datalist", { id });
+  presets.forEach((preset) => datalist.append(el("option", { value: preset })));
+  return { el: el("div", {}, input, datalist), input };
 }
 
 function kindBadgeClass(kind) {
@@ -219,11 +235,11 @@ export class InstancesView {
     this.refs.selectAll.addEventListener("change", () => this.toggleSelectAll());
     this.refs.tbody = el("tbody", {});
 
-    const table = el("table", { class: "table table-hover align-middle aws-table mb-0" },
+    const table = el("table", { class: "table table-hover align-middle instances-table mb-0" },
       el("thead", {},
         el("tr", {},
           el("th", { class: "col-check" }, this.refs.selectAll),
-          ...["名称", "实例 ID", "实例状态", "实例类型", "可用区", "公有 IPv4/IPv6", "状态检查", "操作"]
+          ...["名称", "实例 ID", "实例状态", "规格", "可用区", "公有 IPv4/IPv6", "状态检查", "操作"]
             .map((h) => el("th", {}, h)),
         ),
       ),
@@ -259,7 +275,7 @@ export class InstancesView {
         el("div", { class: "card-body py-2 d-flex flex-column gap-1" },
           el("div", { class: "d-flex align-items-center gap-2" },
             el("span", { class: "health-dot" }),
-            el("span", { class: "fw-semibold" }, "EC2 服务状态"),
+            el("span", { class: "fw-semibold" }, "服务状态"),
             el("span", { class: "health-ok" }, "正常运行"),
           ),
           el("div", { class: "small text-secondary" }, "所有区域服务运行正常"),
@@ -563,8 +579,8 @@ export class InstancesView {
       title: "linux / windows / mock（模拟实例无需凭据）",
     });
     const connSel = selectInput(CONNECTORS, s?.connector || "ssh");
-    const typeSel = selectInput(INSTANCE_TYPES, s?.instance_type || "t3.micro");
-    const zoneSel = selectInput(ZONES, s?.zone || ZONES[0]);
+    const specField = presetInput(SPEC_PRESETS, s?.instance_type || DEFAULT_SPEC, "如 2 vCPU / 4 GB");
+    const zoneField = presetInput(ZONE_PRESETS, s?.zone || ZONE_PRESETS[0], "如 可用区 A / 机房 1");
     const authSel = selectInput(AUTH_TYPES, s?.auth_type || "password");
 
     const passwordWrap = formField("密码", passwordInput, "col-12 col-md-8");
@@ -606,8 +622,8 @@ export class InstancesView {
         formField("名称 *", nameInput, "col-12 col-md-6"),
         formField("类型", kindSel, "col-6 col-md-3"),
         formField("连接器", connSel, "col-6 col-md-3"),
-        formField("实例类型", typeSel, "col-6 col-md-3"),
-        formField("可用区", zoneSel, "col-6 col-md-3"),
+        formField("规格", specField.el, "col-6 col-md-3"),
+        formField("可用区", zoneField.el, "col-6 col-md-3"),
         formField("公有 IPv4", publicIpInput, "col-6 col-md-3"),
         formField("分组 / 标签", groupInput, "col-6 col-md-3"),
         formField("主机地址（真实连接用）", hostInput, "col-8 col-md-5"),
@@ -653,8 +669,8 @@ export class InstancesView {
           allowed_user_ids: userPicker.getValue(),
           username: usernameInput.value.trim() || "root",
           auth_type: authSel.value,
-          instance_type: typeSel.value,
-          zone: zoneSel.value,
+          instance_type: specField.input.value.trim() || DEFAULT_SPEC,
+          zone: zoneField.input.value.trim(),
           public_ip: publicIp,
         };
 

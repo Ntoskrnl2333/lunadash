@@ -59,9 +59,9 @@ class Server(Base):
     sysinfo: Mapped[str] = mapped_column(String(1024), default="{}")  # JSON: os/arch/kernel/hostname
     # For real servers only: which connector profile to use
     connector: Mapped[str] = mapped_column(String(32), default="ssh")  # ssh | winrm | docker
-    # EC2-like instance attributes
+    # EC2-like instance attributes (vendor-neutral, free-form values)
     instance_id: Mapped[str] = mapped_column(String(32), unique=True, index=True, default=_new_instance_id)
-    instance_type: Mapped[str] = mapped_column(String(32), default="t3.micro")
+    instance_type: Mapped[str] = mapped_column(String(64), default="2 vCPU / 4 GB")
     zone: Mapped[str] = mapped_column(String(64), default="")
     public_ip: Mapped[str] = mapped_column(String(64), default="")
     # SSH / WinRM credential profile (encrypted through the vault)

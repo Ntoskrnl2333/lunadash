@@ -64,8 +64,8 @@ body {
 .instances-filter-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .instances-table-card { overflow: hidden; }
 
-.aws-table { margin-bottom: 0; font-size: 0.8125rem; }
-.aws-table thead th {
+.instances-table { margin-bottom: 0; font-size: 0.8125rem; }
+.instances-table thead th {
   padding: 0.5rem 0.55rem;
   background: var(--bs-tertiary-bg);
   border-bottom: 1px solid var(--bs-border-color);
@@ -77,16 +77,16 @@ body {
   vertical-align: middle;
   white-space: nowrap;
 }
-.aws-table tbody td {
+.instances-table tbody td {
   padding: 0.43rem 0.55rem;
   border-color: var(--bs-border-color);
   vertical-align: middle;
 }
-.aws-table tbody tr { cursor: pointer; }
-.aws-table tbody tr.selected > td { background: rgba(13, 110, 253, 0.13); }
-.aws-table tbody tr.selected > td:first-child { box-shadow: inset 3px 0 0 var(--bs-primary); }
-.aws-table .col-check { width: 34px; }
-.aws-table .instance-name { font-weight: 600; }
+.instances-table tbody tr { cursor: pointer; }
+.instances-table tbody tr.selected > td { background: rgba(13, 110, 253, 0.13); }
+.instances-table tbody tr.selected > td:first-child { box-shadow: inset 3px 0 0 var(--bs-primary); }
+.instances-table .col-check { width: 34px; }
+.instances-table .instance-name { font-weight: 600; }
 .instance-tag { padding: 0.2em 0.45em; font-size: 0.62rem; font-weight: 500; }
 .mono {
   font-family: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, "Liberation Mono", monospace;

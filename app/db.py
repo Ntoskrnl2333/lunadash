@@ -30,7 +30,7 @@ def get_db():
 # Columns added after the initial release; ALTER them into older sqlite files.
 _SERVER_COLUMNS = {
     "instance_id": "VARCHAR(32)",
-    "instance_type": "VARCHAR(32) DEFAULT 't3.micro'",
+    "instance_type": "VARCHAR(64) DEFAULT '2 vCPU / 4 GB'",
     "zone": "VARCHAR(64) DEFAULT ''",
     "public_ip": "VARCHAR(64) DEFAULT ''",
     "ssh_username": "VARCHAR(64) DEFAULT 'root'",

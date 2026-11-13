@@ -26,9 +26,9 @@ def setup_status(db: Session = Depends(get_db)) -> SetupStatus:
 def _seed_mock_servers(db: Session) -> None:
     """Create a few demo nodes so the dashboard works with zero infra."""
     specs = [
-        ("web-01", "linux", "prod", "192.168.10.11", 22, "t3.micro", "ap-northeast-1a"),
-        ("db-01", "linux", "prod", "192.168.10.12", 22, "m5.large", "ap-northeast-1c"),
-        ("win-01", "windows", "office", "192.168.20.7", 5985, "t3.medium", "ap-northeast-1b"),
+        ("web-01", "linux", "prod", "192.168.10.11", 22, "2 vCPU / 4 GB", "可用区 A"),
+        ("db-01", "linux", "prod", "192.168.10.12", 22, "8 vCPU / 16 GB", "可用区 B"),
+        ("win-01", "windows", "office", "192.168.20.7", 5985, "4 vCPU / 8 GB", "默认"),
     ]
     for name, kind, group, host, port, itype, zone in specs:
         db.add(

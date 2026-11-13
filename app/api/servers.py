@@ -94,7 +94,7 @@ def create_server(
         kind=payload.kind,
         group=payload.group.strip(),
         connector=connector,
-        instance_type=payload.instance_type or "t3.micro",
+        instance_type=payload.instance_type or "2 vCPU / 4 GB",
         zone=payload.zone or "",
         public_ip=(payload.public_ip or payload.host or "").strip(),
         ssh_username=(payload.username or "root").strip() or "root",

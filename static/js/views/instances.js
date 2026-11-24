@@ -1,4 +1,4 @@
-// AWS EC2 console-style instance browser (admin) + xterm terminal entry point.
+// AWS EC2 console-style instance browser (admin) with a WebRDP remote-desktop entry.
 // Visual/layout inspiration only: instance specs and zones stay vendor-neutral
 // free-form values (editable text) so the same UI fits any provider or on-prem.
 
@@ -6,7 +6,7 @@ import { api, el, escapeHtml, fmtTime, showToast } from "../common.js";
 import { openModal, modalErrorBox } from "../ui.js";
 import { createPicker } from "../components/picker.js";
 import { openVaultModal } from "./vault.js";
-import { openTerminalModal } from "./terminal.js";
+import { openWebRDPModal } from "./webrdp.js";
 
 // Vendor-neutral resource specs and zones. These are suggestions only — the
 // fields are free-form text, so any provider's naming still works.
@@ -20,12 +20,10 @@ const SPEC_PRESETS = [
 const ZONE_PRESETS = ["默认", "可用区 A", "可用区 B", "机房 1", "机房 2", "本地 / 内网"];
 const DEFAULT_SPEC = "2 vCPU / 4 GB";
 const KINDS = ["linux", "windows", "mock"];
-const CONNECTORS = ["ssh", "winrm", "docker", "mock"];
-const AUTH_TYPES = [
-  { value: "password", label: "密码" },
-  { value: "key", label: "私钥" },
-];
-
+const CONNECTORS = ["webrdp"];
+const DEFAULT_PORT = 3389;
+const DEFAULT_RDP_WIDTH = 1280;
+const DEFAULT_RDP_HEIGHT = 800;
 function textInput(value = "", attrs = {}) {
   return el("input", { class: "form-control form-control-sm", value, ...attrs });
 }
@@ -142,7 +140,7 @@ export class InstancesView {
       type: "button",
       title: "请选择 1 台实例",
       onclick: () => this.connect(),
-    }, el("i", { class: "bi bi-terminal me-1" }), "连接");
+    }, el("i", { class: "bi bi-display me-1" }), "远程桌面");
     this.refs.connectBtn.disabled = true;
 
     const powerMenu = el("ul", { class: "dropdown-menu" },
@@ -356,7 +354,7 @@ export class InstancesView {
     const one = count === 1;
     if (this.refs.connectBtn) {
       this.refs.connectBtn.disabled = !one;
-      this.refs.connectBtn.title = one ? "打开所选实例的终端" : "请选择 1 台实例";
+      this.refs.connectBtn.title = one ? "打开所选实例的远程桌面" : "请选择 1 台实例";
     }
     if (this.refs.editOp) this.refs.editOp.disabled = !one;
     if (this.refs.testOp) this.refs.testOp.disabled = !one;
@@ -411,9 +409,9 @@ export class InstancesView {
         el("button", {
           class: "btn btn-outline-secondary",
           type: "button",
-          title: "打开终端",
-          onclick: () => this.openTerminal(s),
-        }, el("i", { class: "bi bi-terminal" })),
+          title: "打开远程桌面",
+          onclick: () => this.openRemoteDesktop(s),
+        }, el("i", { class: "bi bi-display" })),
         el("button", {
           class: "btn btn-outline-primary",
           type: "button",
@@ -462,7 +460,7 @@ export class InstancesView {
   }
 
   isMock(s) {
-    return s.kind === "mock" || s.connector === "mock";
+    return s.kind === "mock";
   }
 
   /* -------------------------------- actions -------------------------------- */
@@ -470,22 +468,21 @@ export class InstancesView {
   connect() {
     const targets = this.selectedServers();
     if (targets.length !== 1) {
-      showToast("请选择 1 台实例后再连接", "warning");
+      showToast("请选择 1 台实例后再打开远程桌面", "warning");
       return;
     }
-    this.openTerminal(targets[0]);
+    this.openRemoteDesktop(targets[0]);
   }
 
-  openTerminal(server) {
-    openTerminalModal(server, { onVaultLocked: () => this.promptVaultUnlock() });
+  openRemoteDesktop(server) {
+    openWebRDPModal(server, { onVaultLocked: () => this.promptVaultUnlock() });
   }
-
   async promptVaultUnlock() {
     return openVaultModal(async (master) => {
       await api("/api/vault/unlock", { method: "POST", body: { master_password: master } });
       const badge = document.getElementById("vault-badge");
       if (badge) badge.classList.add("d-none");
-      showToast("凭据库已解锁，请在终端中点击「重连」重新建立会话", "success");
+      showToast("凭据库已解锁，请在远程桌面中点击「重连」重新建立会话", "success");
     });
   }
 
@@ -557,55 +554,79 @@ export class InstancesView {
     const isEdit = !!s;
     const err = modalErrorBox();
 
-    const nameInput = textInput(s?.name || "", { placeholder: "例如 web-01" });
-    const hostInput = textInput(s?.host || "", { placeholder: "10.0.0.12 或 example.com" });
-    const portInput = textInput(String(s?.port ?? (s?.kind === "windows" ? 5985 : 22)), { type: "number", min: "1", max: "65535" });
+    const nameInput = textInput(s?.name || "", { placeholder: "例如 win-01" });
+    const kindSel = selectInput(KINDS, s?.kind || "windows", {
+      title: "windows（真实 RDP）/ linux（xrdp）/ mock（内置演示桌面）",
+    });
+    const hostInput = textInput(s?.host || "", { placeholder: "10.0.0.12 或 win-01.example.com" });
+    const portInput = textInput(String(s?.port ?? DEFAULT_PORT), { type: "number", min: "1", max: "65535" });
     const publicIpInput = textInput(s?.public_ip || "", { placeholder: "203.0.113.10" });
     const groupInput = textInput(s?.group || "", { placeholder: "例如 production" });
-    const usernameInput = textInput(s?.ssh_username || "root");
+    const specField = presetInput(SPEC_PRESETS, s?.instance_type || DEFAULT_SPEC, "如 2 vCPU / 4 GB");
+    const zoneField = presetInput(ZONE_PRESETS, s?.zone || ZONE_PRESETS[0], "如 可用区 A / 机房 1");
 
+    const rdpUserInput = textInput(s?.rdp_username || "Administrator", {
+      placeholder: "Administrator",
+      autocomplete: "username",
+    });
+    const rdpDomainInput = textInput(s?.rdp_domain || "", { placeholder: "本地账号留空" });
     const passwordInput = textInput("", {
       type: "password",
       autocomplete: "new-password",
-      placeholder: isEdit && s?.has_password ? "已保存，留空则不修改" : "登录密码",
+      placeholder: isEdit && s?.has_password ? "已保存，留空则不修改" : "RDP 登录密码",
     });
-    const keyTextarea = el("textarea", {
-      class: "form-control form-control-sm mono",
-      rows: "3",
-      placeholder: isEdit && s?.has_key ? "已保存，留空则不修改" : "-----BEGIN OPENSSH PRIVATE KEY-----",
+    const widthInput = textInput(String(s?.rdp_width ?? DEFAULT_RDP_WIDTH), {
+      type: "number",
+      min: "640",
+      max: "1920",
+      step: "4",
+    });
+    const heightInput = textInput(String(s?.rdp_height ?? DEFAULT_RDP_HEIGHT), {
+      type: "number",
+      min: "480",
+      max: "1200",
+      step: "4",
+    });
+    const ignoreCertInput = el("input", { type: "checkbox", class: "form-check-input" });
+    ignoreCertInput.checked = s?.rdp_ignore_cert !== false;
+    const connectorInput = el("input", {
+      class: "form-control form-control-sm",
+      value: "WebRDP",
+      title: "本面板只提供 WebRDP 连接器（服务端 RDP 客户端直连）",
+      disabled: "",
     });
 
-    const kindSel = selectInput(KINDS, s?.kind || "linux", {
-      title: "linux / windows / mock（模拟实例无需凭据）",
-    });
-    const connSel = selectInput(CONNECTORS, s?.connector || "ssh");
-    const specField = presetInput(SPEC_PRESETS, s?.instance_type || DEFAULT_SPEC, "如 2 vCPU / 4 GB");
-    const zoneField = presetInput(ZONE_PRESETS, s?.zone || ZONE_PRESETS[0], "如 可用区 A / 机房 1");
-    const authSel = selectInput(AUTH_TYPES, s?.auth_type || "password");
+    const credentialFields = el("div", { class: "row g-2" },
+      formField("RDP 用户名", rdpUserInput, "col-12 col-md-4"),
+      formField("域（可选）", rdpDomainInput, "col-12 col-md-4"),
+      formField("密码", passwordInput, "col-12 col-md-4"),
+    );
+    const resolutionFields = el("div", { class: "row g-2" },
+      formField("桌面宽度", widthInput, "col-6 col-md-3"),
+      formField("桌面高度", heightInput, "col-6 col-md-3"),
+    );
+    const certField = formField("RDP 证书",
+      el("div", { class: "form-check mt-1" },
+        el("label", { class: "form-check-label small" },
+          ignoreCertInput, " 接受自签名证书（忽略证书校验）")),
+      "col-12");
 
-    const passwordWrap = formField("密码", passwordInput, "col-12 col-md-8");
-    const keyWrap = formField("私钥", keyTextarea, "col-12");
-    const syncAuth = () => {
-      const useKey = authSel.value === "key";
-      passwordWrap.classList.toggle("d-none", useKey);
-      keyWrap.classList.toggle("d-none", !useKey);
-    };
-    authSel.addEventListener("change", syncAuth);
-    syncAuth();
-
-    const syncConnector = () => {
-      if (kindSel.value === "mock") {
-        connSel.value = "mock";
-        connSel.disabled = true;
+    const syncKind = () => {
+      const demo = kindSel.value === "mock";
+      credentialFields.classList.toggle("d-none", demo);
+      certField.classList.toggle("d-none", demo);
+      hostInput.disabled = demo;
+      portInput.disabled = demo;
+      if (demo) {
+        hostInput.placeholder = "演示实例无需主机地址";
       } else {
-        connSel.disabled = false;
-        if (connSel.value === "mock") connSel.value = "ssh";
+        hostInput.placeholder = "10.0.0.12 或 win-01.example.com";
       }
     };
-    kindSel.addEventListener("change", syncConnector);
-    syncConnector();
+    kindSel.addEventListener("change", syncKind);
+    syncKind();
 
-// operators allowed to operate this instance — searchable multi-select picker
+    // Operators allowed to operate this instance - searchable multi-select picker.
     const operators = this.users.filter((u) => u.role === "operator");
     const userPicker = createPicker({
       items: operators.map((u) => ({ value: u.id, label: u.username, sublabel: "操作员" })),
@@ -621,29 +642,31 @@ export class InstancesView {
       el("div", { class: "row g-2" },
         formField("名称 *", nameInput, "col-12 col-md-6"),
         formField("类型", kindSel, "col-6 col-md-3"),
-        formField("连接器", connSel, "col-6 col-md-3"),
+        formField("连接器", connectorInput, "col-6 col-md-3"),
+        formField("主机/IP", hostInput, "col-12 col-md-5"),
+        formField("端口", portInput, "col-4 col-md-2"),
         formField("规格", specField.el, "col-6 col-md-3"),
         formField("可用区", zoneField.el, "col-6 col-md-3"),
         formField("公有 IPv4", publicIpInput, "col-6 col-md-3"),
         formField("分组 / 标签", groupInput, "col-6 col-md-3"),
-        formField("主机地址（真实连接用）", hostInput, "col-8 col-md-5"),
-        formField("端口", portInput, "col-4 col-md-3"),
-        formField("SSH 用户名", usernameInput, "col-12 col-md-4"),
-        formField("认证方式", authSel, "col-6 col-md-4"),
-        passwordWrap,
-        keyWrap,
+      ),
+      el("hr", { class: "my-2" }),
+      credentialFields,
+      resolutionFields,
+      certField,
+      el("div", { class: "row g-2" },
         el("div", { class: "col-12" },
           el("label", { class: "form-label small mb-1" }, "授权给操作员"),
           userPicker.el),
       ),
       el("div", { class: "form-text mt-2" },
-        "模拟实例（类型 mock）无需凭据即可打开终端；真实实例的密码/私钥需在凭据库解锁状态下才会加密保存。"),
+        "真实实例由面板服务端的 WebRDP 连接器直连目标 3389；密码只在凭据库解锁时加密保存，编辑时留空表示沿用已保存的密码。演示实例（类型 mock）使用内置演示桌面，无需主机与凭据。"),
     );
 
     nameInput.focus();
 
     return openModal({
-      title: isEdit ? `编辑实例 · ${s.name}` : "启动新实例",
+      title: isEdit ? `编辑实例 · ${escapeHtml(s.name)}` : "启动新实例",
       body,
       okText: isEdit ? "保存" : "启动实例",
       size: "modal-lg",
@@ -652,37 +675,49 @@ export class InstancesView {
         const host = hostInput.value.trim();
         const publicIp = publicIpInput.value.trim();
         const kind = kindSel.value;
-        const connector = kind === "mock" ? "mock" : connSel.value;
+        const isDemo = kind === "mock";
+        const port = Number(portInput.value) || DEFAULT_PORT;
+        const width = Number(widthInput.value) || DEFAULT_RDP_WIDTH;
+        const height = Number(heightInput.value) || DEFAULT_RDP_HEIGHT;
+        const password = isDemo ? "" : passwordInput.value;
 
         if (!name) throw new Error("实例名称必填");
-        if (kind !== "mock" && connector !== "mock" && !host && !publicIp) {
-          throw new Error("真实实例需要填写主机地址或公有 IPv4");
+        if (!isDemo && !host && !publicIp) {
+          throw new Error("真实实例需要填写主机/IP 地址（WebRDP 直连目标）");
+        }
+        if (!isDemo && (port < 1 || port > 65535)) {
+          throw new Error("RDP 端口需在 1–65535 之间");
+        }
+        if (width < 640 || width > 1920 || width % 4 !== 0) {
+          throw new Error("桌面宽度需为 640–1920 且是 4 的倍数");
+        }
+        if (height < 480 || height > 1200 || height % 4 !== 0) {
+          throw new Error("桌面高度需为 480–1200 且是 4 的倍数");
+        }
+        if (!isDemo && !isEdit && !password) {
+          throw new Error("真实 RDP 实例需要填写登录密码");
         }
 
         const payload = {
           name,
-          host: host || publicIp,
-          port: Number(portInput.value) || 22,
+          host: isDemo ? "" : (host || publicIp),
+          port,
           kind,
           group: groupInput.value.trim(),
-          connector,
-          allowed_user_ids: userPicker.getValue(),
-          username: usernameInput.value.trim() || "root",
-          auth_type: authSel.value,
+          connector: CONNECTORS[0],
           instance_type: specField.input.value.trim() || DEFAULT_SPEC,
           zone: zoneField.input.value.trim(),
           public_ip: publicIp,
+          rdp_username: rdpUserInput.value.trim() || "Administrator",
+          rdp_domain: rdpDomainInput.value.trim(),
+          rdp_width: width,
+          rdp_height: height,
+          rdp_ignore_cert: ignoreCertInput.checked,
+          allowed_user_ids: userPicker.getValue(),
         };
-
-        const password = passwordInput.value;
-        const privateKey = keyTextarea.value.trim();
         if (password) payload.password = password;
-        if (privateKey) payload.private_key = privateKey;
 
         if (isEdit) {
-          // PATCH speaks ssh_username; keep username too so the payload matches the
-          // documented create/update field contract in either direction.
-          payload.ssh_username = payload.username;
           await api(`/api/servers/${s.id}`, { method: "PATCH", body: payload });
         } else {
           await api("/api/servers", { method: "POST", body: payload });

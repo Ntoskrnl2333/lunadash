@@ -1,16 +1,27 @@
 # lunadash
 
-跨平台多服务器管理面板（Python + FastAPI + 原生三件套 + Bootstrap 5）。
+跨平台多服务器管理面板（Python + FastAPI + 原生 ES Modules + Bootstrap 5）。
 
-> 状态：**M1 已落地**（见 [docs/v1-design.md](docs/v1-design.md)）。
-> 已完成：首次初始化 / 主密码加密凭据库 / JWT 登录 / 两级角色 / 服务器 CRUD 与授权 /
-> mock 节点实时大盘（ECharts）/ 双平台启动脚本 /
-> **AWS EC2 风格实例浏览页**（表格/搜索/实例状态/底部告警卡；仅版式参考，
-> 规格与可用区为厂商中立的自由文本 + 通用建议值）/ **WebSocket SSH 终端**
-> （xterm.js + asyncssh，含 mock 终端外壳）/ 实例字段与旧库自动迁移 /
-> 可搜索的单选/多选选择器控件（实例授权、操作员授权）/ 用户删除（含自删与
-> 最后管理员保护）。
-> 待后续里程碑：文件管理、容器管理、告警、审计、真实 agent、WinRM。
+> 状态：**v2 / WebRDP 已落地**。面板只保留一个远程连接器：**WebRDP**。
+> SSH / WinRM / Docker 连接器与 xterm 终端已全部移除。
+> 设计契约见 [docs/webrdp.md](docs/webrdp.md)。
+
+## 功能
+
+- 首次初始化：管理员账号 + 主密码（scrypt → Fernet），远程凭据加密落盘。
+- JWT 登录、admin/operator 两级角色、按实例授权、用户删除保护。
+- 实例浏览（AWS EC2 风格版式）：搜索、勾选、状态、规格/可用区/公有 IP。
+- **WebRDP 远程桌面**：服务端使用 aardwolf 建立真实 RDP 会话，把桌面帧通过
+  WebSocket 推送到浏览器 canvas；鼠标、键盘、滚轮、Ctrl+Alt+Del、文本输入
+  回传；支持全屏、重连、画质调节、实时帧率/码率显示。
+- 内置 3 台 `kind=mock` 演示实例：无需任何真实服务器即可体验完整 WebRDP
+  帧流/输入链路（演示桌面不是第二个连接器，仍由 WebRDP 会话协议驱动）。
+- 实时指标大盘（ECharts，mock agent 模拟数据）。
+- 可搜索单选/多选选择器；双平台启动脚本；旧 SQLite 自动迁移。
+
+![WebRDP 真实 Windows 10 桌面](docs/assets/webrdp-real-win10.png)
+
+*真实 Windows 10 Pro VM 通过 WebRDP 在浏览器中显示；服务端 NLA 认证，1280×800。*
 
 ## 快速开始
 
@@ -23,32 +34,36 @@ bash scripts/start.sh
 ```
 
 首次启动会：自动创建 `.venv` 并安装依赖 → 下载前端静态资源到
-`static/vendor/`（Bootstrap / ECharts / xterm）→ 启动面板。
+`static/vendor/`（Bootstrap / ECharts）→ 启动面板。
 
 打开 <http://127.0.0.1:8818>：
 
-1. **首次初始化**：创建管理员账号并设置主密码（用于加密远程机器凭据）。
-2. **登录** 进入总览：内置 3 台模拟节点（web-01 / db-01 / win-01），
-   CPU/内存/磁盘/网络曲线实时刷新，无需任何真实服务器即可体验全部流程。
-3. **实例页**（仅管理员，仿 AWS EC2 控制台）：搜索/勾选/实例状态/操作下拉，
-   行内可直接打开终端；**连接**：选一台实例 → 点「连接」或行内终端图标。
-   - `connector=mock` 的节点免登录即可进入 mock shell（ls/echo/ps 等演示命令）。
-   - 真实 SSH 节点需先在「启动新实例」里填入用户名+密码/私钥（保存前需解锁
-     凭据库）；打开终端时面板会实时建立 SSH 会话。
-4. 左下角「用户」页（仅管理员）管理操作员及其可访问实例。
+1. **首次初始化**：创建管理员账号并设置主密码（用于加密 RDP 密码）。
+2. **登录** 进入总览：内置 3 台 WebRDP 演示实例，CPU/内存/磁盘/网络曲线实时刷新。
+3. **实例页**：搜索/勾选/编辑；**远程桌面**：选一台实例 → 点「远程桌面」或
+   行内显示器图标。
+   - 演示实例：直接打开内置演示桌面，可移动鼠标、点击“点击测试按钮”、输入文本。
+   - 真实实例：在「启动新实例」中填写主机/IP、端口（默认 3389）、RDP 用户名、
+     域（可选）、密码、分辨率；保存密码前需解锁凭据库。打开远程桌面时面板会
+     实时建立 RDP 会话（NLA/TLS/标准 RDP 由服务端自动协商）。
+4. 「用户」页（仅管理员）管理操作员及其可访问实例。
+
 ## 运行要求
 
 - Python 3.11+（推荐 3.12）
+- 目标机开放 RDP（Windows 默认 3389；Linux 可用 xrdp）
 - 无打包器、无编译步骤；前端为原生 ES Modules
+- 依赖：`aardwolf`（服务端 RDP 客户端）+ `pillow`（帧编码）
 
 ## 目录结构
 
 ```
-app/              FastAPI 后端（models/schemas/security/api/core）
-agents/           （M2）真实采集 agent 单文件脚本
-static/           前端：Bootstrap/ECharts/xterm 本地副本 + ES Modules
-scripts/          start.bat / start.sh / download_vendor.py
-docs/v1-design.md 需求与架构定稿（/grill-me 产出）
+app/              FastAPI 后端（connectors / api / models / security / core）
+app/connectors/   base.py（专用连接器契约）+ webrdp.py + demo.py
+static/           前端：Bootstrap/ECharts 本地副本 + ES Modules + webrdp.js
+scripts/          start.bat / start.sh / download_vendor.py / test_webrdp.py
+docs/webrdp.md    WebRDP 连接器与 WebSocket 协议契约
+docs/v1-design.md v1 需求与架构历史（v2 已用 WebRDP 取代 SSH 终端）
 data/             运行时状态（SQLite + 加密凭据库），不入库
 ```
 
@@ -64,20 +79,46 @@ data/             运行时状态（SQLite + 加密凭据库），不入库
 | `LUNADASH_METRIC_INTERVAL` | `2` | 指标采样间隔（秒） |
 | `LUNADASH_RING_SECONDS` | `1800` | 实时环形缓冲时长（秒） |
 
+## WebRDP 安全模型
+
+- RDP 密码只在主密码解锁凭据库后解密；API 永不回显密码。
+- RDP 服务端证书通常是内网自签名证书，默认 `rdp_ignore_cert=true` 接受；
+  关闭后走正常证书校验。
+- 每个实例同一时刻只允许一个 WebRDP 会话（Windows 单会话限制），面板全局
+  最多 8 个会话；会话结束/浏览器关闭会立即释放上游 RDP 连接。
+- 面板自身建议只监听内网或放在反向代理 TLS 之后。
+
+## 测试
+
+```bash
+# 隔离实例（演示 WebRDP 全链路）
+$env:LUNADASH_HOME = "work/data-webrdp-test"
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8899
+.venv\Scripts\python.exe scripts\test_webrdp.py --port 8899
+
+# 真实 RDP 目标冒烟（可选）
+.venv\Scripts\python.exe scripts\e2e_webrdp_real.py --host 192.168.2.x --user admin --password '***'
+```
+
+`scripts/test_webrdp.py` 覆盖：WebRDP-only 数据契约、拒绝 SSH 连接器、密码
+加密/锁定拒绝、演示 WebSocket ready + 二进制帧解码、鼠标/键盘/文本输入、
+ping/pong、未认证 4401、凭据库锁定 4423、并发会话 4429。
+
 ## 里程碑路线
 
 - [x] M0：初始化/解锁/登录、两级权限、mock 大盘
-- [x] M1：AWS 风格实例浏览、SSH 终端（xterm.js + asyncssh + mock shell）、真实服务器接入
-- [ ] M2：Linux 文件管理（SFTP）、Docker 容器生命周期/日志、真实 agent（`agents/lunadash-agent.py`）
-- [ ] M3：WinRM 监控/服务/进程、告警引擎、审计日志
-- [ ] M4：Compose 模板库一键部署、面板 Docker 镜像、systemd/nssm 模板
+- [x] M1：AWS 风格实例浏览、SSH 终端（已移除）
+- [x] v2：**WebRDP 专用连接器**（真实 RDP + 演示桌面，SSH/WinRM/Docker 移除）
+- [x] v2：前端 WebRDP canvas 查看器、全屏/重连/画质/Ctrl+Alt+Del/文本输入
+- [ ] M2：Linux 文件管理、容器生命周期/日志、真实采集 agent
+- [ ] M3：告警引擎、审计日志
+- [ ] M4：Compose 模板库、面板 Docker 镜像、systemd/nssm 模板
+
 ## 技术决策摘要
 
-- 采集：目标机 **agent 采指标 + SSH/WinRM 发指令**（100+ 台设计目标），
-  M0 内置 mock agent 同机模拟。
+- 连接器：只注册 `webrdp`；新增协议必须新增专用连接器，不保留通用 SSH 回退。
+- 采集：目标机 agent 采指标（规划中），M0 内置 mock agent 同机模拟。
 - 凭据：主密码 → scrypt → Fernet 加密落盘，密钥仅存内存。
 - 授权：整机授权；admin 全权，operator 仅可操作被授权服务器。
-- 远程桌面：已明确砍掉（grill 结论），v1 不做。
-- SSH 主机密钥：连接使用 `known_hosts=None`（内网信任模型，接受首次探测到的
-  主机密钥），存在中间人风险；对公网机器请配合 VPC/跳板/反向代理 TLS 使用，
-  后续里程碑再引入 known_hosts 校验。
+- RDP 帧传输：服务端维护 PIL 帧缓冲与脏矩形，按 fps 合并后发 JPEG/PNG 增量；
+  浏览器只做 canvas 绘制和输入采集。

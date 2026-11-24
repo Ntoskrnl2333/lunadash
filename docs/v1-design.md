@@ -1,5 +1,9 @@
 # lunadash v1 设计定稿
 
+> **v2 变更（WebRDP，2026-11）**：SSH / WinRM / Docker 连接器与 xterm 终端已全部
+> 移除；面板只保留专用连接器 `webrdp`，真实 RDP 会话经服务端 aardwolf 转成
+> WebSocket 桌面帧，详见 [webrdp.md](webrdp.md)。本文保留 v1 历史背景。
+
 > 来源：/grill-me 四轮需求盘问（2025）。本文档是唯一权威需求基线，开发以此为据。
 
 ## 1. 定位
@@ -147,3 +151,13 @@ mock 节点实时大盘（ECharts）/ 双平台启动脚本。
 
 ### M2 — 待做
 Linux 文件管理（SFTP）、Docker 容器生命周期/日志、真实 agent（`agents/lunadash-agent.py`）。
+
+### v2 — WebRDP 专用连接器 ✅（2026-11）
+- 删除 `app/connectors/ssh.py`、`app/api/terminal.py`、xterm 前端与 `asyncssh` 依赖；
+  API 拒绝 `connector != webrdp`，旧数据自动迁移为 `connector=webrdp`、`port=3389`。
+- 新增 `app/connectors/webrdp.py`：aardwolf 真实 RDP 会话、PIL 帧缓冲、脏矩形
+  JPEG/PNG 增量、NLA/TLS/标准 RDP、鼠标/键盘/滚轮/Ctrl+Alt+Del/Unicode 文本输入。
+- 新增 `app/api/webrdp.py`：`/ws/servers/{id}/webrdp`，二进制帧协议、会话并发限制、
+  4401/4403/4404/4422/4423/4429/1011 关闭码与 vault 门禁。
+- 新增前端 `static/js/views/webrdp.js`：canvas 桌面、全屏/重连/画质/文本输入/状态栏。
+- `kind=mock` 保留为内置 WebRDP 演示桌面；详情与测试见 [webrdp.md](webrdp.md)。

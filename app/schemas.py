@@ -3,8 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
-
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 class ORMModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -47,30 +46,38 @@ class UserOut(ORMModel):
 class ServerBase(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     host: str = ""
-    port: int = 22
-    kind: str = "linux"  # linux | windows | mock
+    port: int = Field(3389, ge=1, le=65535)
+    kind: str = "windows"  # windows | linux (xrdp) | mock (built-in demo)
     group: str = ""
-    connector: str = "ssh"
+    connector: str = "webrdp"  # the only connector we ship
     instance_type: str = "2 vCPU / 4 GB"
     zone: str = ""
     public_ip: str = ""
-
+    rdp_username: str = Field("Administrator", max_length=64)
+    rdp_domain: str = Field("", max_length=64)
+    rdp_width: int = Field(1280, ge=640, le=1920)
+    rdp_height: int = Field(800, ge=480, le=1200)
+    rdp_ignore_cert: bool = True
 
 
 class ServerCreate(ServerBase):
     allowed_user_ids: list[int] = Field(default_factory=list)
-    # Real credentials are stored only when vault is unlocked.
-    auth_type: str = "password"  # password | key
-    username: str | None = None
+    # RDP password is encrypted only while the vault is unlocked.
     password: str | None = None
-    private_key: str | None = None
-    port_extra: int | None = None
+    # Backwards-compatible alias for the old ``username`` field.
+    username: str | None = None
+
+    @model_validator(mode="after")
+    def _fold_legacy_username(self):
+        if self.username and self.rdp_username == "Administrator":
+            self.rdp_username = self.username.strip() or self.rdp_username
+        return self
 
 
 class ServerUpdate(BaseModel):
     name: str | None = None
     host: str | None = None
-    port: int | None = None
+    port: int | None = Field(default=None, ge=1, le=65535)
     kind: str | None = None
     group: str | None = None
     connector: str | None = None
@@ -79,10 +86,20 @@ class ServerUpdate(BaseModel):
     instance_type: str | None = None
     zone: str | None = None
     public_ip: str | None = None
-    ssh_username: str | None = None
-    auth_type: str | None = None
+    rdp_username: str | None = Field(default=None, max_length=64)
+    rdp_domain: str | None = Field(default=None, max_length=64)
+    rdp_width: int | None = Field(default=None, ge=640, le=1920)
+    rdp_height: int | None = Field(default=None, ge=480, le=1200)
+    rdp_ignore_cert: bool | None = None
     password: str | None = None
-    private_key: str | None = None
+    # Backwards-compatible alias for the old ``username`` field.
+    username: str | None = None
+
+    @model_validator(mode="after")
+    def _fold_legacy_username(self):
+        if self.username and not self.rdp_username:
+            self.rdp_username = self.username.strip() or None
+        return self
 
 
 class ServerOut(ORMModel):
@@ -97,7 +114,15 @@ class ServerOut(ORMModel):
     online: bool
     last_seen: datetime | None
     sysinfo: str
-
+    instance_id: str
+    instance_type: str
+    zone: str
+    public_ip: str
+    rdp_username: str
+    rdp_domain: str
+    rdp_width: int
+    rdp_height: int
+    rdp_ignore_cert: bool
 
 # --- metrics ---------------------------------------------------------------- #
 

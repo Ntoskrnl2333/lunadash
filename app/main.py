@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import auth, metrics, servers, setup, terminal, users
+from .api import auth, metrics, servers, setup, users, webrdp
 from .config import settings
 from .core.mock_agent import MockAgent
 from .db import init_db
@@ -40,7 +40,7 @@ def create_app() -> FastAPI:
     app.include_router(users.router, prefix="/api")
     app.include_router(servers.router, prefix="/api")
     app.include_router(metrics.router, prefix="/api")
-    app.include_router(terminal.router)
+    app.include_router(webrdp.router)
 
     @app.get("/api/health")
     def health() -> dict:

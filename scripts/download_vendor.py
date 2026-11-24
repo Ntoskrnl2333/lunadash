@@ -28,18 +28,6 @@ FILES = {
         "https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/fonts/bootstrap-icons.woff2",
         "https://unpkg.com/bootstrap-icons@1.11.3/font/fonts/bootstrap-icons.woff2",
     ],
-    "xterm/xterm.css": [
-        "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css",
-        "https://unpkg.com/@xterm/xterm@5.5.0/css/xterm.css",
-    ],
-    "xterm/xterm.js": [
-        "https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js",
-        "https://unpkg.com/@xterm/xterm@5.5.0/lib/xterm.min.js",
-    ],
-    "xterm/addon-fit.js": [
-        "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js",
-        "https://unpkg.com/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js",
-    ],
 }
 
 

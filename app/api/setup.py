@@ -23,25 +23,28 @@ def setup_status(db: Session = Depends(get_db)) -> SetupStatus:
     )
 
 
-def _seed_mock_servers(db: Session) -> None:
-    """Create a few demo nodes so the dashboard works with zero infra."""
+def _seed_demo_servers(db: Session) -> None:
+    """Create a few WebRDP demo instances so the panel works with zero infra."""
     specs = [
-        ("web-01", "linux", "prod", "192.168.10.11", 22, "2 vCPU / 4 GB", "可用区 A"),
-        ("db-01", "linux", "prod", "192.168.10.12", 22, "8 vCPU / 16 GB", "可用区 B"),
-        ("win-01", "windows", "office", "192.168.20.7", 5985, "4 vCPU / 8 GB", "默认"),
+        ("web-01", "prod", "192.168.10.11", "2 vCPU / 4 GB", "可用区 A"),
+        ("db-01", "prod", "192.168.10.12", "8 vCPU / 16 GB", "可用区 B"),
+        ("win-01", "office", "192.168.20.7", "4 vCPU / 8 GB", "默认"),
     ]
-    for name, kind, group, host, port, itype, zone in specs:
+    for name, group, host, itype, zone in specs:
         db.add(
             Server(
                 name=name,
                 host=host,
-                port=port,
-                kind=kind,
+                port=3389,
+                kind="mock",
                 group=group,
-                connector="mock",  # simulated: driven by built-in mock agent
+                connector="webrdp",  # built-in WebRDP demo desktop
                 instance_type=itype,
                 zone=zone,
                 public_ip=host,
+                rdp_username="demo",
+                rdp_width=1024,
+                rdp_height=640,
                 enabled=True,
             )
         )
@@ -66,7 +69,7 @@ def setup_init(req: InitRequest, db: Session = Depends(get_db)) -> SetupStatus:
             enabled=True,
         )
     )
-    _seed_mock_servers(db)
+    _seed_demo_servers(db)
 
     return SetupStatus(
         admin_created=True,

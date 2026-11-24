@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 import urllib.request
 import http.cookiejar
 
-BASE = "http://127.0.0.1:8818"
+BASE = os.environ.get("LUNADASH_E2E_BASE", "http://127.0.0.1:8818")
 PASS = 0
 FAIL = 0
 
@@ -118,8 +119,8 @@ def main() -> None:
 
     print("== server CRUD (admin) ==")
     code, body = admin.req("POST", "/api/servers", {
-        "name": "extra-mock", "host": "10.0.0.9", "port": 22,
-        "kind": "mock", "group": "demo", "connector": "ssh", "allowed_user_ids": [ops_id],
+        "name": "extra-mock", "host": "10.0.0.9", "port": 3389,
+        "kind": "mock", "group": "demo", "connector": "webrdp", "allowed_user_ids": [ops_id],
     })
     check("create server 200", code == 200, str(body))
     new_id = (body or {}).get("id")

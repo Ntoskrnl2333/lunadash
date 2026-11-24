@@ -1,9 +1,10 @@
-"""Built-in mock agent: synthesizes believable metrics for mock servers.
+"""Built-in demo agent: synthesizes believable metrics for demo servers.
 
-Runs as a daemon thread while the app is up. Every tick it loads enabled mock
-servers from the DB and pushes CPU/mem/disk/net samples into the metric store,
-keeping them "online". Produces dynamic, noisy, occasionally spiky series so the
-whole dashboard + alerting flow can be demoed with zero real infrastructure.
+Runs as a daemon thread while the app is up. Every tick it loads enabled
+``kind=mock`` (WebRDP demo) servers from the DB and pushes CPU/mem/disk/net
+samples into the metric store, keeping them "online". Produces dynamic, noisy,
+occasionally spiky series so the whole dashboard can be demoed with zero real
+infrastructure.
 """
 from __future__ import annotations
 
@@ -75,7 +76,7 @@ class MockAgent(threading.Thread):
         db = SessionLocal()
         try:
             servers = db.scalars(
-                select(Server).where(Server.connector == "mock", Server.enabled.is_(True))
+                select(Server).where(Server.kind == "mock", Server.enabled.is_(True))
             ).all()
             now = datetime.now(timezone.utc)
             ts = time.time()
@@ -88,10 +89,10 @@ class MockAgent(threading.Thread):
                 if not srv.sysinfo or srv.sysinfo == "{}":
                     srv.sysinfo = json.dumps(
                         {
-                            "hostname": f"mock-{srv.name}",
-                            "os": "Linux (mock)",
+                            "hostname": f"demo-{srv.name}",
+                            "os": "Windows (WebRDP demo)",
                             "arch": "x86_64",
-                            "kernel": "6.8.0-mock",
+                            "kernel": "10.0.26100-demo",
                             "cpu_cores": rng.choice([2, 4, 8, 16]),
                             "mem_total_gb": rng.choice([4, 8, 16, 32]),
                             "mock": True,

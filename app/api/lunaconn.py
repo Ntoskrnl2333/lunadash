@@ -1,6 +1,6 @@
-"""WebRDP WebSocket: the only interactive remote-desktop transport.
+"""LunaConn WebSocket: the only interactive remote-desktop transport.
 
-Route: ``/ws/servers/{server_id}/webrdp`` (no router prefix).
+Route: ``/ws/servers/{server_id}/lunaconn`` (no router prefix).
 
 Wire protocol
 -------------
@@ -15,8 +15,8 @@ Client -> server:
   ``quality``, ``ping``.
 
 Close codes: 4400 bad request, 4401 unauthenticated, 4403 forbidden,
-4404 unknown server, 4422 unsupported connector, 4423 vault locked,
-4429 session conflict, 1011 upstream/internal error, 1000 normal end.
+4404 unknown server, 4423 vault locked, 4429 session conflict,
+1011 upstream/internal error, 1000 normal end.
 Authentication happens after ``accept()`` so custom close codes reach the
 browser.
 """
@@ -31,8 +31,8 @@ import struct
 from fastapi import APIRouter, WebSocket
 from starlette.websockets import WebSocketDisconnect
 
-from ..connectors import ConnectorError, Session, open_session
-from ..connectors.webrdp import format_rdp_error, options_for_server
+from ..connectors import LunaConnError, LunaConnSession, open_session
+from ..connectors.lunaconn import format_rdp_error, options_for_server
 from ..db import SessionLocal
 from ..deps import COOKIE_NAME, can_access_server
 from ..models import Server, User
@@ -40,13 +40,12 @@ from ..security import TokenError, decode_token, vault
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["webrdp"])
+router = APIRouter(tags=["lunaconn"])
 
 WS_BAD_REQUEST = 4400
 WS_UNAUTHORIZED = 4401
 WS_FORBIDDEN = 4403
 WS_NOT_FOUND = 4404
-WS_UNSUPPORTED = 4422
 WS_VAULT_LOCKED = 4423
 WS_SESSION_BUSY = 4429
 WS_INTERNAL_ERROR = 1011
@@ -166,7 +165,7 @@ def _int(value, default: int = 0) -> int:
         return default
 
 
-async def _receive_inputs(session: Session, sender: _Sender) -> None:
+async def _receive_inputs(session: LunaConnSession, sender: _Sender) -> None:
     ws = sender.ws
     while True:
         message = await ws.receive()
@@ -225,7 +224,7 @@ async def _receive_inputs(session: Session, sender: _Sender) -> None:
 # --------------------------------------------------------------------------- #
 
 
-async def _send_frames(session: Session, sender: _Sender, target_fps: int) -> None:
+async def _send_frames(session: LunaConnSession, sender: _Sender, target_fps: int) -> None:
     fps = max(1, min(30, target_fps or 12))
     interval = 1.0 / fps
     loop = asyncio.get_running_loop()
@@ -308,12 +307,12 @@ async def _run_session(ws: WebSocket, server: Server) -> None:
         await sender.text({"type": "error", "message": "RDP 连接超时：目标主机无响应"})
         await _close_quietly(ws, WS_INTERNAL_ERROR)
         return
-    except ConnectorError as exc:
+    except LunaConnError as exc:
         await sender.text({"type": "error", "message": str(exc)})
         await _close_quietly(ws, WS_INTERNAL_ERROR)
         return
     except Exception as exc:  # noqa: BLE001 - logged; message is sanitised upstream
-        logger.exception("WebRDP connect failed for server %s", server.id)
+        logger.exception("LunaConn connect failed for server %s", server.id)
         await sender.text({"type": "error", "message": format_rdp_error(exc)})
         await _close_quietly(ws, WS_INTERNAL_ERROR)
         return
@@ -337,10 +336,10 @@ async def _run_session(ws: WebSocket, server: Server) -> None:
             }
         )
         sender_task = asyncio.create_task(
-            _send_frames(session, sender, options.target_fps), name="webrdp-frames"
+            _send_frames(session, sender, options.target_fps), name="lunaconn-frames"
         )
         input_task = asyncio.create_task(
-            _receive_inputs(session, sender), name="webrdp-input"
+            _receive_inputs(session, sender), name="lunaconn-input"
         )
         try:
             _done, pending = await asyncio.wait(
@@ -355,12 +354,12 @@ async def _run_session(ws: WebSocket, server: Server) -> None:
     except WebSocketDisconnect:
         pass
     except Exception:
-        logger.exception("WebRDP session failed for server %s", server.id)
+        logger.exception("LunaConn session failed for server %s", server.id)
         await _close_quietly(ws, WS_INTERNAL_ERROR)
 
 
-@router.websocket("/ws/servers/{server_id}/webrdp")
-async def webrdp_websocket(websocket: WebSocket, server_id: int) -> None:
+@router.websocket("/ws/servers/{server_id}/lunaconn")
+async def lunaconn_websocket(websocket: WebSocket, server_id: int) -> None:
     await websocket.accept()
 
     status, server = await asyncio.to_thread(
@@ -368,10 +367,6 @@ async def webrdp_websocket(websocket: WebSocket, server_id: int) -> None:
     )
     if status != 0 or server is None:
         await _close_quietly(websocket, status)
-        return
-
-    if server.connector != "webrdp":
-        await _close_quietly(websocket, WS_UNSUPPORTED, "unsupported_connector")
         return
 
     if server.kind != "mock" and not vault.unlocked():
@@ -388,7 +383,7 @@ async def webrdp_websocket(websocket: WebSocket, server_id: int) -> None:
     except WebSocketDisconnect:
         pass
     except Exception:
-        logger.exception("WebRDP websocket failed for server %s", server_id)
+        logger.exception("LunaConn websocket failed for server %s", server_id)
         await _close_quietly(websocket, WS_INTERNAL_ERROR)
     finally:
         await _release_session(server_id)

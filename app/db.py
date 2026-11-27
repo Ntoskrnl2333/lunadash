@@ -28,10 +28,9 @@ def get_db():
 
 
 # Columns added after the initial release; ALTER them into older sqlite files.
-# This release removes the SSH/WinRM/Docker profiles; their old columns are left
-# in place in existing databases but are never read or written again.
+# The old ``connector`` column is intentionally left in place in existing DBs so
+# the migration can recognise legacy rows, but no code reads it any more.
 _SERVER_COLUMNS = {
-    "connector": "VARCHAR(16) DEFAULT 'webrdp'",
     "instance_id": "VARCHAR(32)",
     "instance_type": "VARCHAR(64) DEFAULT '2 vCPU / 4 GB'",
     "zone": "VARCHAR(64) DEFAULT ''",
@@ -59,6 +58,47 @@ _AWS_SEED_ZONES = {
 }
 
 
+def _migrate_legacy_connector(conn, existing: set[str]) -> None:
+    """Fold the removed multi-connector schema into the single LunaConn model.
+
+    Older databases have a ``connector`` column with values such as ``ssh``,
+    ``winrm``, ``docker``, ``mock`` or ``webrdp``/``lunaconn``. We only use it
+    here, once, to classify legacy demo rows and reset their default ports; the
+    column is then left dormant and never read by application code.
+    """
+    if "connector" not in existing:
+        return
+
+    for old_value, new_value in _AWS_SEED_SPECS.items():
+        conn.exec_driver_sql(
+            "UPDATE servers SET instance_type = ? "
+            "WHERE connector = 'mock' AND instance_type = ?",
+            (new_value, old_value),
+        )
+    for old_value, new_value in _AWS_SEED_ZONES.items():
+        conn.exec_driver_sql(
+            "UPDATE servers SET zone = ? WHERE connector = 'mock' AND zone = ?",
+            (new_value, old_value),
+        )
+
+    conn.exec_driver_sql("UPDATE servers SET kind = 'mock' WHERE connector = 'mock'")
+    conn.exec_driver_sql(
+        "UPDATE servers SET sysinfo = '{}' "
+        "WHERE kind = 'mock' AND sysinfo LIKE '%Linux (mock)%'"
+    )
+    conn.exec_driver_sql(
+        "UPDATE servers SET port = 3389, rdp_username = 'demo' "
+        "WHERE connector = 'mock'"
+    )
+    conn.exec_driver_sql(
+        "UPDATE servers SET port = 3389 "
+        "WHERE connector IS NULL OR connector != 'lunaconn'"
+    )
+    # The old multi-connector column is no longer part of the model. Dropping it
+    # also removes its NOT NULL constraint, so new LunaConn rows insert cleanly.
+    conn.exec_driver_sql("ALTER TABLE servers DROP COLUMN connector")
+
+
 def _migrate_sqlite() -> None:
     with engine.connect() as conn:
         rows = conn.exec_driver_sql("PRAGMA table_info(servers)").fetchall()
@@ -69,36 +109,8 @@ def _migrate_sqlite() -> None:
             if column not in existing:
                 conn.exec_driver_sql(f"ALTER TABLE servers ADD COLUMN {column} {ddl}")
 
-        # Legacy demo rows (connector='mock') become WebRDP demo instances.
-        for old_value, new_value in _AWS_SEED_SPECS.items():
-            conn.exec_driver_sql(
-                "UPDATE servers SET instance_type = ? WHERE connector = 'mock' AND instance_type = ?",
-                (new_value, old_value),
-            )
-        for old_value, new_value in _AWS_SEED_ZONES.items():
-            conn.exec_driver_sql(
-                "UPDATE servers SET zone = ? WHERE connector = 'mock' AND zone = ?",
-                (new_value, old_value),
-            )
-        conn.exec_driver_sql("UPDATE servers SET kind = 'mock' WHERE connector = 'mock'")
-        conn.exec_driver_sql(
-            "UPDATE servers SET sysinfo = '{}' "
-            "WHERE kind = 'mock' AND sysinfo LIKE '%Linux (mock)%'"
-        )
-        conn.exec_driver_sql(
-            "UPDATE servers SET port = 3389, rdp_username = 'demo' "
-            "WHERE connector = 'mock'"
-        )
+        _migrate_legacy_connector(conn, existing)
 
-        # There is exactly one connector now. Anything else (ssh/winrm/docker/
-        # mock) is remapped so the UI never offers or silently keeps an old
-        # protocol. Old default ports (SSH 22, WinRM 5985/5986, RDP 3389) all
-        # collapse to the WebRDP default.
-        conn.exec_driver_sql(
-            "UPDATE servers SET port = 3389 "
-            "WHERE connector IS NULL OR connector != 'webrdp'"
-        )
-        conn.exec_driver_sql("UPDATE servers SET connector = 'webrdp'")
         conn.exec_driver_sql("UPDATE servers SET port = 3389 WHERE port IS NULL")
         conn.exec_driver_sql(
             "UPDATE servers SET kind = 'windows' "
@@ -120,9 +132,22 @@ def _migrate_sqlite() -> None:
             "WHERE rdp_username IS NULL OR rdp_username = ''"
         )
         conn.exec_driver_sql("UPDATE servers SET rdp_domain = '' WHERE rdp_domain IS NULL")
-        conn.exec_driver_sql("UPDATE servers SET rdp_width = 1280 WHERE rdp_width IS NULL OR rdp_width < 640")
-        conn.exec_driver_sql("UPDATE servers SET rdp_height = 800 WHERE rdp_height IS NULL OR rdp_height < 480")
-        conn.exec_driver_sql("UPDATE servers SET rdp_ignore_cert = 1 WHERE rdp_ignore_cert IS NULL")
+        conn.exec_driver_sql(
+            "UPDATE servers SET rdp_width = 1280 WHERE rdp_width IS NULL OR rdp_width < 640"
+        )
+        conn.exec_driver_sql(
+            "UPDATE servers SET rdp_height = 800 WHERE rdp_height IS NULL OR rdp_height < 480"
+        )
+        conn.exec_driver_sql(
+            "UPDATE servers SET rdp_ignore_cert = 1 WHERE rdp_ignore_cert IS NULL"
+        )
+
+        # The old multi-connector credential columns are not part of the model.
+        # Drop them after the username backfill above (they may be NOT NULL and
+        # would otherwise reject every new LunaConn row).
+        for legacy in ("ssh_username", "auth_type", "private_key_enc"):
+            if legacy in existing:
+                conn.exec_driver_sql(f"ALTER TABLE servers DROP COLUMN {legacy}")
 
         conn.exec_driver_sql(
             "UPDATE servers SET instance_id = 'i-' || lower(hex(randomblob(8))) "

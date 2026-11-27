@@ -49,7 +49,6 @@ class ServerBase(BaseModel):
     port: int = Field(3389, ge=1, le=65535)
     kind: str = "windows"  # windows | linux (xrdp) | mock (built-in demo)
     group: str = ""
-    connector: str = "webrdp"  # the only connector we ship
     instance_type: str = "2 vCPU / 4 GB"
     zone: str = ""
     public_ip: str = ""
@@ -80,7 +79,6 @@ class ServerUpdate(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
     kind: str | None = None
     group: str | None = None
-    connector: str | None = None
     enabled: bool | None = None
     allowed_user_ids: list[int] | None = None
     instance_type: str | None = None
@@ -109,7 +107,6 @@ class ServerOut(ORMModel):
     port: int
     kind: str
     group: str
-    connector: str
     enabled: bool
     online: bool
     last_seen: datetime | None

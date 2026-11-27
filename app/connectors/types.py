@@ -1,18 +1,12 @@
-"""Dedicated connector contract.
-
-lunadash v2 ships exactly one connector (WebRDP). The old SSH/WinRM/Docker
-implementations were removed; new protocols must be added as explicit,
-purpose-built connectors and registered in :mod:`app.connectors`.
-"""
+"""Shared value types for the panel's only remote-desktop session (LunaConn)."""
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 
-class ConnectorError(Exception):
-    """A server row is missing data required to open a connection.
+class LunaConnError(Exception):
+    """A server row is missing data required to open a session.
 
     This error is safe to show to the operator: callers should not include
     credentials or tracebacks in the message.
@@ -47,15 +41,15 @@ class Frame:
 
 
 @dataclass(slots=True)
-class ConnectorTest:
+class LunaConnTest:
     ok: bool
     detail: str
     latency_ms: int | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 
-class Session(Protocol):
-    """A live remote-desktop session owned by a connector."""
+class LunaConnSession(Protocol):
+    """The interface shared by the real RDP session and the built-in demo."""
 
     width: int
     height: int
@@ -95,17 +89,3 @@ class Session(Protocol):
 
     async def close(self) -> None:
         """Terminate the upstream session and release resources."""
-
-
-class Connector(ABC):
-    """Base class for a dedicated, single-protocol connector."""
-
-    name: str = ""
-
-    @abstractmethod
-    async def open(self, server: Any, options: SessionOptions) -> Session:
-        """Open a live session for a ``Server`` row."""
-
-    @abstractmethod
-    async def test(self, server: Any) -> ConnectorTest:
-        """Validate connectivity/credentials without keeping a session."""

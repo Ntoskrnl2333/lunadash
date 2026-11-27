@@ -120,7 +120,7 @@ def main() -> None:
     print("== server CRUD (admin) ==")
     code, body = admin.req("POST", "/api/servers", {
         "name": "extra-mock", "host": "10.0.0.9", "port": 3389,
-        "kind": "mock", "group": "demo", "connector": "webrdp", "allowed_user_ids": [ops_id],
+        "kind": "mock", "group": "demo", "allowed_user_ids": [ops_id],
     })
     check("create server 200", code == 200, str(body))
     new_id = (body or {}).get("id")

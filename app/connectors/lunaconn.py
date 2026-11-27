@@ -1,4 +1,4 @@
-"""WebRDP: the only remote-desktop connector shipped by lunadash.
+"""LunaConn: the panel's only remote-desktop session implementation.
 
 The browser never speaks RDP. A server-side aardwolf client connects to the
 target's 3389/TCP endpoint, consumes bitmap updates, repaints a local PIL
@@ -27,15 +27,14 @@ from typing import Any
 from PIL import Image
 
 from ..security import vault
-from .base import (
-    Connector,
-    ConnectorError,
-    ConnectorTest,
+from .types import (
     Frame,
-    Session,
+    LunaConnError,
+    LunaConnSession,
+    LunaConnTest,
     SessionOptions,
 )
-from .demo import DemoDesktopSession
+from .lunaconn_demo import DemoDesktopSession
 
 logger = logging.getLogger(__name__)
 
@@ -229,13 +228,13 @@ def format_rdp_error(exc: BaseException | str) -> str:
 
 def _decrypt_password(server: Any) -> str:
     if not vault.unlocked():
-        raise ConnectorError("凭据库已锁定，请先用主密码解锁凭据库")
+        raise LunaConnError("凭据库已锁定，请先用主密码解锁凭据库")
     if not getattr(server, "password_enc", None):
-        raise ConnectorError("未配置 RDP 密码，请先编辑实例保存密码")
+        raise LunaConnError("未配置 RDP 密码，请先编辑实例保存密码")
     try:
         return vault.decrypt_str(server.password_enc)
     except Exception as exc:  # InvalidToken and friends
-        raise ConnectorError("RDP 密码无法解密，请重新保存实例凭据") from exc
+        raise LunaConnError("RDP 密码无法解密，请重新保存实例凭据") from exc
 
 
 def _security_name(connection: Any) -> str:
@@ -276,13 +275,13 @@ class RDPDesktopSession:
     async def start(self) -> None:
         try:
             await self._connect()
-            self._reader_task = asyncio.create_task(self._reader_loop(), name="webrdp-reader")
+            self._reader_task = asyncio.create_task(self._reader_loop(), name="lunaconn-reader")
             deadline = asyncio.get_running_loop().time() + FIRST_FRAME_TIMEOUT
             while not self._first_paint:
                 if self._closed:
-                    raise ConnectorError("RDP 会话在收到首帧前已断开")
+                    raise LunaConnError("RDP 会话在收到首帧前已断开")
                 if asyncio.get_running_loop().time() > deadline:
-                    raise ConnectorError(
+                    raise LunaConnError(
                         "RDP 已连接但未收到桌面画面（目标可能停留在登录界面或会话被占用）"
                     )
                 await asyncio.sleep(0.05)
@@ -294,19 +293,17 @@ class RDPDesktopSession:
             raise
 
     async def _connect(self) -> None:
-        if getattr(self.server, "connector", "webrdp") != "webrdp":
-            raise ConnectorError(f"不支持的连接器：{self.server.connector}")
         host = (getattr(self.server, "host", "") or "").strip()
         if not host:
-            raise ConnectorError("未配置 RDP 主机地址")
+            raise LunaConnError("未配置 RDP 主机地址")
         if not getattr(self.server, "rdp_username", ""):
-            raise ConnectorError("未配置 RDP 用户名")
+            raise LunaConnError("未配置 RDP 用户名")
         try:
             port = int(getattr(self.server, "port", 3389) or 3389)
         except (TypeError, ValueError) as exc:
-            raise ConnectorError("RDP 端口无效") from exc
+            raise LunaConnError("RDP 端口无效") from exc
         if not 1 <= port <= 65535:
-            raise ConnectorError("RDP 端口必须在 1–65535 之间")
+            raise LunaConnError("RDP 端口必须在 1–65535 之间")
 
         password = _decrypt_password(self.server)
         domain = (getattr(self.server, "rdp_domain", "") or "").strip() or None
@@ -320,7 +317,7 @@ class RDPDesktopSession:
             from asyauth.common.constants import asyauthSecret
             from asyauth.common.credentials.ntlm import NTLMCredential
         except ImportError as exc:  # pragma: no cover - dependency bootstrap
-            raise ConnectorError("WebRDP 依赖未安装（aardwolf），请重新运行启动脚本") from exc
+            raise LunaConnError("LunaConn 依赖未安装（aardwolf），请重新运行启动脚本") from exc
 
         settings = RDPIOSettings()
         settings.video_width = self.width
@@ -361,7 +358,7 @@ class RDPDesktopSession:
                 await asyncio.wait_for(connection.terminate(), timeout=5)
             except BaseException:
                 pass
-            raise ConnectorError(format_rdp_error(err)) from err
+            raise LunaConnError(format_rdp_error(err)) from err
         self.security = _security_name(connection)
 
     async def _reader_loop(self) -> None:
@@ -413,7 +410,7 @@ class RDPDesktopSession:
         except asyncio.CancelledError:
             raise
         except Exception:  # pragma: no cover - protocol errors are logged
-            logger.exception("WebRDP reader failed for server %s", getattr(self.server, "id", "?"))
+            logger.exception("LunaConn reader failed for server %s", getattr(self.server, "id", "?"))
         finally:
             if not self._closed:
                 self._closed = True
@@ -534,7 +531,7 @@ class RDPDesktopSession:
                 )
                 await self._conn.send_mouse(target, x, y, False, steps=120)
         except Exception:
-            logger.debug("WebRDP pointer event failed", exc_info=True)
+            logger.debug("LunaConn pointer event failed", exc_info=True)
 
     async def key(self, code: str, down: bool) -> None:
         if self._closed or self._conn is None:
@@ -546,7 +543,7 @@ class RDPDesktopSession:
         try:
             await self._conn.send_key_scancode(scancode, down, extended)
         except Exception:
-            logger.debug("WebRDP key event failed", exc_info=True)
+            logger.debug("LunaConn key event failed", exc_info=True)
 
     async def text(self, value: str) -> None:
         if self._closed or self._conn is None:
@@ -563,7 +560,7 @@ class RDPDesktopSession:
                     await self._conn.send_key_char(ord(char), True)
                     await self._conn.send_key_char(ord(char), False)
             except Exception:
-                logger.debug("WebRDP text event failed", exc_info=True)
+                logger.debug("LunaConn text event failed", exc_info=True)
                 return
 
     async def ctrl_alt_del(self) -> None:
@@ -576,7 +573,7 @@ class RDPDesktopSession:
             for scancode, extended in reversed(sequence):
                 await self._conn.send_key_scancode(scancode, False, extended)
         except Exception:
-            logger.debug("WebRDP Ctrl+Alt+Del failed", exc_info=True)
+            logger.debug("LunaConn Ctrl+Alt+Del failed", exc_info=True)
 
     # -- teardown ---------------------------------------------------------- #
 
@@ -602,51 +599,45 @@ class RDPDesktopSession:
                 pass
 
 
-class WebRDPConnector(Connector):
-    """Dedicated WebRDP connector (real RDP + built-in demo desktops)."""
+async def open_session(server: Any, options: SessionOptions | None = None) -> LunaConnSession:
+    """Open the single LunaConn session for a server row."""
+    opts = options or options_for_server(server)
+    if getattr(server, "kind", "windows") == "mock":
+        demo = DemoDesktopSession(getattr(server, "name", "demo"), opts)
+        await demo.start()
+        return demo
+    session = RDPDesktopSession(server, opts)
+    await session.start()
+    return session
 
-    name = "webrdp"
 
-    async def open(self, server: Any, options: SessionOptions) -> Session:
-        if getattr(server, "connector", "webrdp") != "webrdp":
-            raise ConnectorError(f"不支持的连接器：{server.connector}")
-        if getattr(server, "kind", "windows") == "mock":
-            session = DemoDesktopSession(getattr(server, "name", "demo"), options)
-            await session.start()
-            return session
-        session = RDPDesktopSession(server, options)
+async def test_connection(server: Any) -> LunaConnTest:
+    if getattr(server, "kind", "windows") == "mock":
+        return LunaConnTest(True, "演示实例：内置 LunaConn 桌面可用", 0)
+
+    if not vault.unlocked():
+        return LunaConnTest(False, "凭据库已锁定，请先用主密码解锁凭据库")
+
+    options = options_for_server(server)
+    session = RDPDesktopSession(server, options)
+    started = time.monotonic()
+    try:
         await session.start()
-        return session
-
-    async def test(self, server: Any) -> ConnectorTest:
-        if getattr(server, "connector", "webrdp") != "webrdp":
-            return ConnectorTest(False, f"不支持的连接器：{server.connector}")
-        if getattr(server, "kind", "windows") == "mock":
-            return ConnectorTest(True, "演示实例：内置 WebRDP 桌面可用", 0)
-
-        if not vault.unlocked():
-            return ConnectorTest(False, "凭据库已锁定，请先用主密码解锁凭据库")
-
-        options = options_for_server(server)
-        session = RDPDesktopSession(server, options)
-        started = time.monotonic()
-        try:
-            await session.start()
-            elapsed = int((time.monotonic() - started) * 1000)
-            return ConnectorTest(
-                True,
-                f"WebRDP 连接成功（{session.security or 'rdp'}，{session.width}×{session.height}）",
-                elapsed,
-                {"security": session.security, "width": session.width, "height": session.height},
-            )
-        except ConnectorError as exc:
-            return ConnectorTest(False, str(exc))
-        except Exception as exc:  # noqa: BLE001 - surface a sanitised message
-            logger.info(
-                "WebRDP test failed for server %s: %s",
-                getattr(server, "id", "?"),
-                type(exc).__name__,
-            )
-            return ConnectorTest(False, format_rdp_error(exc))
-        finally:
-            await session.close()
+        elapsed = int((time.monotonic() - started) * 1000)
+        return LunaConnTest(
+            True,
+            f"LunaConn 连接成功（{session.security or 'rdp'}，{session.width}×{session.height}）",
+            elapsed,
+            {"security": session.security, "width": session.width, "height": session.height},
+        )
+    except LunaConnError as exc:
+        return LunaConnTest(False, str(exc))
+    except Exception as exc:  # noqa: BLE001 - surface a sanitised message
+        logger.info(
+            "LunaConn test failed for server %s: %s",
+            getattr(server, "id", "?"),
+            type(exc).__name__,
+        )
+        return LunaConnTest(False, format_rdp_error(exc))
+    finally:
+        await session.close()

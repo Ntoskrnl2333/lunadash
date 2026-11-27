@@ -1,7 +1,7 @@
-"""Built-in WebRDP demo desktop.
+"""Built-in LunaConn demo desktop.
 
-``kind=mock`` instances are not a second connector: they are driven by the same
-WebRDP session contract and the same binary frame protocol as a real RDP host.
+``kind=mock`` instances are not a second remote protocol: they are driven by the
+same LunaConn session contract and binary frame protocol as a real RDP host.
 That keeps the UI and the e2e tests useful when no Windows VM is available.
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .base import Frame, SessionOptions
+from .types import Frame, SessionOptions
 
 
 def _clamp_dimensions(width: int, height: int) -> tuple[int, int]:
@@ -97,7 +97,7 @@ class DemoDesktopSession:
         self._clicks = 0
         self._shift = False
         self._caps = False
-        self._message = "移动鼠标、点击按钮、输入文本，验证 WebRDP 输入/帧链路。"
+        self._message = "移动鼠标、点击按钮、输入文本，验证 LunaConn 输入/帧链路。"
         self._button_hover = False
         self._render()
 
@@ -141,9 +141,9 @@ class DemoDesktopSession:
         draw.ellipse((wx + 18, wy + 15, wx + 30, wy + 27), fill=(248, 113, 113))
         draw.ellipse((wx + 36, wy + 15, wx + 48, wy + 27), fill=(250, 204, 21))
         draw.ellipse((wx + 54, wy + 15, wx + 66, wy + 27), fill=(74, 222, 128))
-        draw.text((wx + 84, wy + 13), "WebRDP 演示桌面", font=body_font, fill=_TEXT)
+        draw.text((wx + 84, wy + 13), "LunaConn 演示桌面", font=body_font, fill=_TEXT)
 
-        draw.text((wx + 28, wy + 72), "WebRDP connector · demo mode", font=small_font, fill=_ACCENT)
+        draw.text((wx + 28, wy + 72), "LunaConn session · demo mode", font=small_font, fill=_ACCENT)
         draw.text((wx + 28, wy + 98), "此实例没有连接真实主机，但帧流与输入协议和真实 RDP 完全一致。",
                   font=body_font, fill=_TEXT)
         draw.text((wx + 28, wy + 128), "这个窗口会回显你的鼠标位置、点击和键盘输入。",
@@ -191,7 +191,7 @@ class DemoDesktopSession:
         for dx, dy in ((3, 3), (17, 3), (3, 17), (17, 17)):
             draw.rectangle((16 + dx, self._h - 30 + dy, 22 + dx, self._h - 24 + dy), fill=_ACCENT)
         draw.text((54, self._h - 32), "开始", font=small_font, fill=_TEXT)
-        draw.text((104, self._h - 32), "WebRDP 演示", font=small_font, fill=_MUTED)
+        draw.text((104, self._h - 32), "LunaConn 演示", font=small_font, fill=_MUTED)
         # Clock region.
         clock = now.strftime("%H:%M:%S")
         cw = draw.textlength(clock, font=small_font)

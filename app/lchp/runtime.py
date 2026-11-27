@@ -226,6 +226,7 @@ class LunaRuntime:
                 services=services,
                 retry_interval=float(row.retry_interval or settings.lchp_retry_interval),
                 enabled=bool(row.enabled) and bool(psk),
+                dial=bool(getattr(row, "dial", True)),
                 server_id=row.server_id,
             )
             if error:
@@ -260,9 +261,15 @@ class LunaRuntime:
             "services": services,
             "retry_interval": row.retry_interval,
             "enabled": bool(row.enabled),
+            "dial": bool(getattr(row, "dial", True)),
             "server_id": row.server_id,
             "psk_set": bool(row.psk_enc),
-            "state": state.get("state", "disabled" if not row.enabled else "idle"),
+            "state": state.get(
+                "state",
+                "disabled"
+                if not row.enabled
+                else ("waiting" if not bool(getattr(row, "dial", True)) else "idle"),
+            ),
             "last_error": state.get("last_error", ""),
             "transport": state.get("transport", ""),
             "connected_at": state.get("connected_at"),

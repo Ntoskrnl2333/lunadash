@@ -4,6 +4,9 @@
 > 移除；RDP、SSH、文件、状态、控制统一走 LunaConn 混合业务端口 17890/TCP+UDP。
 > 详见 [lunaconn.md](lunaconn.md) 与 [lunaconn-hybrid-protocol.md](lunaconn-hybrid-protocol.md)。
 > 本文保留 v1 历史背景。
+>
+> **v3 清理**：AWS 风格的实例 ID、规格、可用区、公有 IP 字段及创建表单已删除；
+> `servers.host` 可为空，目标机没有公网 IP 时由 LunaConn 反向拨号。
 
 > 来源：/grill-me 四轮需求盘问（2025）。本文档是唯一权威需求基线，开发以此为据。
 

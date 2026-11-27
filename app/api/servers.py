@@ -39,10 +39,6 @@ def serialize_server(srv: Server, with_latest: bool = False) -> dict:
         "enabled": srv.enabled,
         "online": srv.online,
         "last_seen": srv.last_seen.isoformat() if srv.last_seen else None,
-        "instance_id": srv.instance_id,
-        "instance_type": srv.instance_type,
-        "zone": srv.zone,
-        "public_ip": srv.public_ip,
         "rdp_username": srv.rdp_username,
         "rdp_domain": srv.rdp_domain,
         "rdp_width": srv.rdp_width,
@@ -85,24 +81,18 @@ def create_server(
     kind = _validate_kind(payload.kind)
 
     host = (payload.host or "").strip()
-    public_ip = (payload.public_ip or "").strip()
-    if kind != "mock" and not (host or public_ip):
-        raise HTTPException(status_code=422, detail="真实实例需要填写 RDP 主机地址或公有 IP")
     if kind != "mock" and not (payload.rdp_username or "").strip():
-        raise HTTPException(status_code=422, detail="真实实例需要填写 RDP 用户名")
+        raise HTTPException(status_code=422, detail="真实服务器需要填写 RDP 用户名")
     if kind != "mock" and payload.password and not vault.unlocked():
         raise HTTPException(status_code=423, detail="保存 RDP 密码前请先用主密码解锁凭据库")
 
     width, height = clamp_dimensions(payload.rdp_width, payload.rdp_height)
     srv = Server(
         name=payload.name.strip(),
-        host=host or public_ip,
+        host=host,
         port=payload.port or 3389,
         kind=kind,
         group=payload.group.strip(),
-        instance_type=payload.instance_type or "2 vCPU / 4 GB",
-        zone=payload.zone or "",
-        public_ip=public_ip or host,
         rdp_username=(payload.rdp_username or "Administrator").strip() or "Administrator",
         rdp_domain=(payload.rdp_domain or "").strip(),
         rdp_width=width,
@@ -152,9 +142,6 @@ def update_server(
         "kind",
         "group",
         "enabled",
-        "instance_type",
-        "zone",
-        "public_ip",
         "rdp_username",
         "rdp_domain",
         "rdp_ignore_cert",
@@ -170,8 +157,6 @@ def update_server(
             payload.rdp_height if payload.rdp_height is not None else srv.rdp_height,
         )
 
-    if srv.kind != "mock" and not (srv.host or srv.public_ip):
-        raise HTTPException(status_code=422, detail="真实实例需要填写 RDP 主机地址")
     if not (srv.rdp_username or "").strip():
         raise HTTPException(status_code=422, detail="RDP 用户名不能为空")
 

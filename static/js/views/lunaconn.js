@@ -221,7 +221,7 @@ export function openLunaConnModal(server, opts = {}) {
   const footerEl = byData("footer");
 
   titleEl.textContent = server.name || "远程桌面";
-  idEl.textContent = server.instance_id || `#${server.id}`;
+  idEl.textContent = `#${server.id}`;
 
   let modal = null;
   let unsubscribeFullscreen = null;
@@ -297,7 +297,9 @@ export function openLunaConnModal(server, opts = {}) {
       ? fmtBytesPerSec(bandwidthNumber)
       : "—";
     const latency = state.latency != null ? `${state.latency} ms` : "—";
-    const address = `${server.host || server.public_ip || "—"}:${server.port ?? 3389}`;
+    const address = server.host
+      ? `${server.host}:${server.port ?? 3389}`
+      : (server.peer?.endpoints?.[0] || "LunaConn 隧道");
 
     footerEl.append(
       meta("bi-display", resolution, "远程桌面分辨率"),

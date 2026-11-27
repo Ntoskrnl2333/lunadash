@@ -73,8 +73,10 @@ peers:
     connect_timeout: 8
     keepalive: 5
     enabled: true
+    dial: true          # false = 只接受对方拨入（本机无公网 IP）
 ```
 
+`dial: false` 时端点可以留空，由对端主动拨入；这是没有公网 IP 的部署方式。
 LunaDash 侧 peer 配置可来自数据库/环境变量；LunaConn 侧来自本地配置文件
 `lunaconn.yaml`。两端都维护“应该连接”的 peer 集合。
 
@@ -288,8 +290,8 @@ IDLE ──tick/desired──▶ DIALING ──ok──▶ HANDSHAKE ──ok─
    根目录白名单。
 6. **迁移**：[x] LunaDash 直连 3389 改为 peer 隧道；旧 connector 字段已移除；
    demo 仍用内置演示桌面，真实主机必须配置 peer。
-7. **测试**：[x] `scripts/test_lchp.py`（23 项：TCP/UDP/丢包/重试/文件/RDP
-   隧道/认证拒绝）、`scripts/test_lunaconn.py`（39 项）、`scripts/e2e_smoke.py`
+7. **测试**：[x] `scripts/test_lchp.py`（26 项：TCP/UDP/丢包/重试/文件/RDP
+   隧道/认证拒绝/无公网 IP 反向拨号）、`scripts/test_lunaconn.py`（46 项）、`scripts/e2e_smoke.py`
    （26 项）、本机双进程 agent + 文件 + SSH 实测。
 
 ## 13. 已采用默认值

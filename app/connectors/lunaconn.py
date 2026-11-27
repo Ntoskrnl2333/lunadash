@@ -295,9 +295,7 @@ class RDPDesktopSession:
 
     async def _connect(self) -> None:
         host = (getattr(self.server, "host", "") or "").strip()
-        remote_host = host
-        if not host:
-            raise LunaConnError("未配置 RDP 主机地址")
+        remote_host = host or (getattr(self.server, "name", "") or "lunaconn")
         if not getattr(self.server, "rdp_username", ""):
             raise LunaConnError("未配置 RDP 用户名")
         try:

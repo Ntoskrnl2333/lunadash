@@ -1,7 +1,6 @@
 """ORM models (v1 tables; alert/audit tables arrive with their milestones)."""
 from __future__ import annotations
 
-import secrets
 from datetime import datetime, timezone
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Table, Column
@@ -12,10 +11,6 @@ from .db import Base
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _new_instance_id() -> str:
-    return "i-" + secrets.token_hex(8)
 
 
 # Many-to-many: users <-> servers they are allowed to operate.
@@ -57,11 +52,6 @@ class Server(Base):
     last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # System info cached from latest agent report
     sysinfo: Mapped[str] = mapped_column(String(1024), default="{}")  # JSON: os/arch/kernel/hostname
-    # EC2-like instance attributes (vendor-neutral, free-form values)
-    instance_id: Mapped[str] = mapped_column(String(32), unique=True, index=True, default=_new_instance_id)
-    instance_type: Mapped[str] = mapped_column(String(64), default="2 vCPU / 4 GB")
-    zone: Mapped[str] = mapped_column(String(64), default="")
-    public_ip: Mapped[str] = mapped_column(String(64), default="")
     # RDP credential profile (password encrypted through the vault)
     rdp_username: Mapped[str] = mapped_column(String(64), default="Administrator")
     rdp_domain: Mapped[str] = mapped_column(String(64), default="")
@@ -94,6 +84,8 @@ class LunaPeer(Base):
     )
     retry_interval: Mapped[float] = mapped_column(Float, default=10.0)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # False for a peer behind NAT that should only be reached by inbound dials.
+    dial: Mapped[bool] = mapped_column(Boolean, default=True)
     server_id: Mapped[int | None] = mapped_column(
         ForeignKey("servers.id", ondelete="CASCADE"), unique=True, nullable=True
     )

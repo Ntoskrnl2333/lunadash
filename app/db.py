@@ -11,7 +11,6 @@ engine = create_engine(
     connect_args={"check_same_thread": False},
     pool_pre_ping=True,
 )
-
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
@@ -28,13 +27,7 @@ def get_db():
 
 
 # Columns added after the initial release; ALTER them into older sqlite files.
-# The old ``connector`` column is intentionally left in place in existing DBs so
-# the migration can recognise legacy rows, but no code reads it any more.
 _SERVER_COLUMNS = {
-    "instance_id": "VARCHAR(32)",
-    "instance_type": "VARCHAR(64) DEFAULT '2 vCPU / 4 GB'",
-    "zone": "VARCHAR(64) DEFAULT ''",
-    "public_ip": "VARCHAR(64) DEFAULT ''",
     "rdp_username": "VARCHAR(64) DEFAULT 'Administrator'",
     "rdp_domain": "VARCHAR(64) DEFAULT ''",
     "rdp_width": "INTEGER DEFAULT 1280",
@@ -44,44 +37,21 @@ _SERVER_COLUMNS = {
     "ssh_port": "INTEGER DEFAULT 22",
 }
 
-# Old demo seeds (connector=mock) carried AWS-style values from the first
-# release. Normalise them to the vendor-neutral presets. Only demo nodes are
-# touched; real/self-managed nodes keep whatever the operator stored.
-_AWS_SEED_SPECS = {
-    "t3.micro": "2 vCPU / 4 GB",
-    "t3.medium": "4 vCPU / 8 GB",
-    "m5.large": "8 vCPU / 16 GB",
-}
-_AWS_SEED_ZONES = {
-    "ap-northeast-1a": "可用区 A",
-    "ap-northeast-1b": "可用区 B",
-    "ap-northeast-1c": "默认",
-}
+# AWS-console leftovers from the first release. They are not used by this
+# server manager: the database id is the only identifier, and connectivity is
+# carried by the LCHP peer (private IP / reverse dialing are fine).
+_LEGACY_AWS_COLUMNS = ("instance_id", "instance_type", "zone", "public_ip")
 
 
 def _migrate_legacy_connector(conn, existing: set[str]) -> None:
-    """Fold the removed multi-connector schema into the single LunaConn model.
+    """Use the removed ``connector`` column once, then drop it.
 
-    Older databases have a ``connector`` column with values such as ``ssh``,
-    ``winrm``, ``docker``, ``mock`` or ``webrdp``/``lunaconn``. We only use it
-    here, once, to classify legacy demo rows and reset their default ports; the
-    column is then left dormant and never read by application code.
+    Older databases used ``connector`` to store ssh/winrm/docker/mock/webrdp.
+    Only the demo classification and default port matter now; the column is
+    removed by the caller.
     """
     if "connector" not in existing:
         return
-
-    for old_value, new_value in _AWS_SEED_SPECS.items():
-        conn.exec_driver_sql(
-            "UPDATE servers SET instance_type = ? "
-            "WHERE connector = 'mock' AND instance_type = ?",
-            (new_value, old_value),
-        )
-    for old_value, new_value in _AWS_SEED_ZONES.items():
-        conn.exec_driver_sql(
-            "UPDATE servers SET zone = ? WHERE connector = 'mock' AND zone = ?",
-            (new_value, old_value),
-        )
-
     conn.exec_driver_sql("UPDATE servers SET kind = 'mock' WHERE connector = 'mock'")
     conn.exec_driver_sql(
         "UPDATE servers SET sysinfo = '{}' "
@@ -95,9 +65,15 @@ def _migrate_legacy_connector(conn, existing: set[str]) -> None:
         "UPDATE servers SET port = 3389 "
         "WHERE connector IS NULL OR connector != 'lunaconn'"
     )
-    # The old multi-connector column is no longer part of the model. Dropping it
-    # also removes its NOT NULL constraint, so new LunaConn rows insert cleanly.
-    conn.exec_driver_sql("ALTER TABLE servers DROP COLUMN connector")
+
+
+def _migrate_peers(conn) -> None:
+    rows = conn.exec_driver_sql("PRAGMA table_info(luna_peers)").fetchall()
+    if not rows:
+        return
+    existing = {row[1] for row in rows}
+    if "dial" not in existing:
+        conn.exec_driver_sql("ALTER TABLE luna_peers ADD COLUMN dial BOOLEAN DEFAULT 1")
 
 
 def _migrate_sqlite() -> None:
@@ -144,20 +120,22 @@ def _migrate_sqlite() -> None:
         )
         conn.exec_driver_sql("UPDATE servers SET ssh_port = 22 WHERE ssh_port IS NULL")
 
-        # The old multi-connector credential columns are not part of the model.
-        # Drop them after the username backfill above (they may be NOT NULL and
-        # would otherwise reject every new LunaConn row).
-        for legacy in ("ssh_username", "auth_type", "private_key_enc"):
+        # Remove the old multi-connector and AWS-console columns. Drop the
+        # instance_id index first because SQLite refuses to drop an indexed
+        # column; the table's integer primary key is the only ID now.
+        if "instance_id" in existing:
+            conn.exec_driver_sql("DROP INDEX IF EXISTS ix_servers_instance_id")
+        for legacy in (
+            "connector",
+            "ssh_username",
+            "auth_type",
+            "private_key_enc",
+            *_LEGACY_AWS_COLUMNS,
+        ):
             if legacy in existing:
                 conn.exec_driver_sql(f"ALTER TABLE servers DROP COLUMN {legacy}")
 
-        conn.exec_driver_sql(
-            "UPDATE servers SET instance_id = 'i-' || lower(hex(randomblob(8))) "
-            "WHERE instance_id IS NULL OR instance_id = ''"
-        )
-        conn.exec_driver_sql(
-            "CREATE UNIQUE INDEX IF NOT EXISTS ix_servers_instance_id ON servers (instance_id)"
-        )
+        _migrate_peers(conn)
         conn.commit()
 
 

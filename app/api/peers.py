@@ -21,7 +21,7 @@ ALLOWED_SERVICES = {"control", "status", "ssh", "rdp", "file"}
 ALLOWED_TRANSPORTS = {"tcp", "udp"}
 
 
-def _clean_endpoints(values: list[str]) -> list[str]:
+def _clean_endpoints(values: list[str], allow_empty: bool = False) -> list[str]:
     endpoints: list[str] = []
     for value in values:
         value = (value or "").strip()
@@ -29,8 +29,8 @@ def _clean_endpoints(values: list[str]) -> list[str]:
             continue
         if value not in endpoints:
             endpoints.append(value)
-    if not endpoints:
-        raise HTTPException(status_code=422, detail="至少需要一个端点，例如 10.0.0.12:17890")
+    if not endpoints and not allow_empty:
+        raise HTTPException(status_code=422, detail="主动拨号节点至少需要一个端点，例如 10.0.0.12:17890")
     return endpoints
 
 
@@ -86,12 +86,16 @@ def create_peer(
     peer = LunaPeer(
         node_id=payload.node_id.strip(),
         name=(payload.name or "").strip() or payload.node_id[:8],
-        endpoints_json=json.dumps(_clean_endpoints(payload.endpoints), ensure_ascii=False),
+        endpoints_json=json.dumps(
+            _clean_endpoints(payload.endpoints, allow_empty=not payload.dial),
+            ensure_ascii=False,
+        ),
         transports_json=json.dumps(_clean_transports(payload.transports)),
         psk_enc=vault.encrypt_str(payload.psk),
         services_json=json.dumps(_clean_services(payload.services)),
         retry_interval=float(payload.retry_interval),
         enabled=bool(payload.enabled),
+        dial=bool(payload.dial),
         server_id=payload.server_id,
     )
     db.add(peer)
@@ -116,8 +120,12 @@ def update_peer(
         peer.psk_enc = vault.encrypt_str(payload.psk)
     if "name" in fields and payload.name is not None:
         peer.name = payload.name.strip() or peer.node_id[:8]
+    dial = payload.dial if "dial" in fields and payload.dial is not None else bool(peer.dial)
     if "endpoints" in fields and payload.endpoints is not None:
-        peer.endpoints_json = json.dumps(_clean_endpoints(payload.endpoints), ensure_ascii=False)
+        peer.endpoints_json = json.dumps(
+            _clean_endpoints(payload.endpoints, allow_empty=not dial),
+            ensure_ascii=False,
+        )
     if "transports" in fields and payload.transports is not None:
         peer.transports_json = json.dumps(_clean_transports(payload.transports))
     if "services" in fields and payload.services is not None:
@@ -126,6 +134,16 @@ def update_peer(
         peer.retry_interval = float(payload.retry_interval)
     if "enabled" in fields and payload.enabled is not None:
         peer.enabled = bool(payload.enabled)
+    if "dial" in fields and payload.dial is not None:
+        peer.dial = bool(payload.dial)
+        if not peer.dial:
+            # Switching to receive-only is allowed to drop a now-unreachable
+            # endpoint list; keep any existing address for documentation.
+            pass
+        else:
+            endpoints = json.loads(peer.endpoints_json or "[]")
+            if not endpoints:
+                raise HTTPException(status_code=422, detail="主动拨号节点至少需要一个端点")
     if "server_id" in fields:
         if payload.server_id is not None:
             if db.get(Server, payload.server_id) is None:

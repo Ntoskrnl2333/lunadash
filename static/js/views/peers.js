@@ -7,6 +7,7 @@ const STATE_LABELS = {
   connected: "已连接",
   dialing: "拨号中",
   idle: "等待重试",
+  waiting: "仅入站",
   disconnected: "已断开",
   error: "错误",
   disabled: "已停用",
@@ -193,7 +194,8 @@ export class PeersView {
         el("td", { class: "mono small" }, ...(peer.endpoints || []).map((v) => el("div", {}, v))),
         el("td", { class: "small" }, transports),
         el("td", {}, stateBadge(peer.state),
-          el("div", { class: "small text-secondary" }, peer.transport || "")),
+          el("div", { class: "small text-secondary" },
+            `${peer.dial === false ? "仅入站" : "双向拨号"}${peer.transport ? ` · ${peer.transport}` : ""}`)),
         el("td", { class: "small" }, retry),
         el("td", { class: "small text-danger text-truncate", style: "max-width:240px", title: error }, error),
         el("td", {}, actions)));
@@ -238,6 +240,8 @@ export class PeersView {
     const retryInput = el("input", { class: "form-control form-control-sm", type: "number", min: "1", max: "3600", value: peer?.retry_interval ?? 10 });
     const enabledInput = el("input", { type: "checkbox", class: "form-check-input" });
     enabledInput.checked = peer?.enabled !== false;
+    const dialInput = el("input", { type: "checkbox", class: "form-check-input" });
+    dialInput.checked = peer?.dial !== false;
     const serverSelect = el("select", { class: "form-select form-select-sm" },
       el("option", { value: "" }, "不关联实例"),
       ...this.servers.map((s) => el("option", { value: String(s.id) }, `${s.name} (#${s.id})`)));
@@ -246,21 +250,31 @@ export class PeersView {
     const servicePicker = checkboxGroup(
       Object.entries(SERVICE_LABELS),
       peer?.services || ["control", "status", "ssh", "rdp", "file"]);
+    const syncDial = () => {
+      endpointInput.placeholder = dialInput.checked
+        ? "10.0.0.12:17890"
+        : "可留空：由对方主动拨入";
+    };
+    dialInput.addEventListener("change", syncDial);
+    syncDial();
     const body = el("div", {},
       err,
       el("div", { class: "row g-2" },
         field("node_id *", nodeInput, "col-12 col-md-7"),
         field("名称", nameInput, "col-12 col-md-5"),
-        field("端点（每行一个，host:port）*", endpointInput, "col-12"),
+        field("端点（每行一个，host:port；仅入站可留空）", endpointInput, "col-12"),
         field(isEdit ? "PSK（留空不修改）" : "PSK *", pskInput, "col-12 col-md-6"),
         field("重试间隔（秒）", retryInput, "col-6 col-md-3"),
         field("关联实例", serverSelect, "col-6 col-md-3"),
         field("传输方式", transportPicker.el, "col-12"),
         field("允许服务", servicePicker.el, "col-12"),
         field("", el("div", { class: "form-check mt-1" },
-          el("label", { class: "form-check-label small" }, enabledInput, " 启用该节点")), "col-12")),
+          el("label", { class: "form-check-label small" }, enabledInput, " 启用该节点")), "col-12 col-md-6"),
+        field("", el("div", { class: "form-check mt-1" },
+          el("label", { class: "form-check-label small" }, dialInput,
+            " 本机主动拨号（无公网 IP / 只能被对方访问时取消）")), "col-12 col-md-6")),
       el("div", { class: "form-text mt-2" },
-        "PSK 用凭据库加密保存；LunaDash 与子机每 retry_interval 秒对未连接节点重试一次。RDP/SSH/文件均走同一个混合端口，不再直连目标 3389。"));
+        "PSK 用凭据库加密保存。双方每 retry_interval 秒对未连接节点重试；如果目标机没有公网 IP，取消本机主动拨号并让目标机用 dial: true 拨向本机即可。RDP/SSH/文件均走同一个混合端口。"));
     nodeInput.focus();
     return openModal({
       title: isEdit ? `编辑 LunaConn 节点 · ${escapeHtml(peer.name || peer.node_id)}` : "添加 LunaConn 节点",
@@ -269,7 +283,7 @@ export class PeersView {
         const node_id = nodeInput.value.trim();
         const endpoints = splitList(endpointInput.value);
         if (!node_id) throw new Error("node_id 必填");
-        if (!endpoints.length) throw new Error("至少填写一个端点");
+        if (dialInput.checked && !endpoints.length) throw new Error("主动拨号节点至少填写一个端点");
         if (!isEdit && !pskInput.value) throw new Error("PSK 必填");
         if (!transportPicker.values().length) throw new Error("至少选择一种传输方式");
         if (!servicePicker.values().length) throw new Error("至少选择一个服务");
@@ -280,6 +294,7 @@ export class PeersView {
           services: servicePicker.values(),
           retry_interval: Number(retryInput.value) || 10,
           enabled: enabledInput.checked,
+          dial: dialInput.checked,
           server_id: serverSelect.value ? Number(serverSelect.value) : null,
         };
         if (pskInput.value) payload.psk = pskInput.value;

@@ -111,7 +111,7 @@ export class UsersView {
         items: this.servers.map((s) => ({
           value: s.id,
           label: s.name,
-          sublabel: [s.instance_id, s.host].filter(Boolean).join(" · "),
+          sublabel: [s.host || s.peer?.endpoints?.[0] || "LunaConn", `#${s.id}`].join(" · "),
         })),
         value: u?.server_ids || [],
         multiple: true,

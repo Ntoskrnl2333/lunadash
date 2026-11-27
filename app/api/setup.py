@@ -26,22 +26,15 @@ def setup_status(db: Session = Depends(get_db)) -> SetupStatus:
 
 def _seed_demo_servers(db: Session) -> None:
     """Create a few LunaConn demo instances so the panel works with zero infra."""
-    specs = [
-        ("web-01", "prod", "192.168.10.11", "2 vCPU / 4 GB", "可用区 A"),
-        ("db-01", "prod", "192.168.10.12", "8 vCPU / 16 GB", "可用区 B"),
-        ("win-01", "office", "192.168.20.7", "4 vCPU / 8 GB", "默认"),
-    ]
-    for name, group, host, itype, zone in specs:
+    specs = [("web-01", "prod"), ("db-01", "prod"), ("win-01", "office")]
+    for name, group in specs:
         db.add(
             Server(
                 name=name,
-                host=host,
+                host="",
                 port=3389,
                 kind="mock",
                 group=group,
-                instance_type=itype,
-                zone=zone,
-                public_ip=host,
                 rdp_username="demo",
                 rdp_width=1024,
                 rdp_height=640,

@@ -7,7 +7,9 @@ node:
   port: 17890
 
 # LunaDash (control machine). Both sides can dial; keep the same PSK and
-# node_id as configured in the panel's LunaConn page.
+# node_id as configured in the panel's LunaConn page. If this machine has no
+# public IP, keep dial: true and let it connect out to LunaDash. If LunaDash
+# has no public IP instead, set dial: false here and let LunaDash dial in.
 dash:
   node_id: "d2b9b5b0-0000-4000-8000-000000000002"
   name: "lunadash"
@@ -19,6 +21,9 @@ dash:
   connect_timeout: 8
   keepalive: 5
   enabled: true
+  # true: this agent dials LunaDash. false: only accept inbound (LunaDash has
+  # no public IP and will dial this agent); endpoints may then be omitted.
+  dial: true
 
 services:
   enabled: ["control", "status", "ssh", "rdp", "file"]

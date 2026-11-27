@@ -74,6 +74,9 @@ class PeerConfig:
     connect_timeout: float = 8.0
     keepalive: float = HEARTBEAT
     enabled: bool = True
+    # False when this node cannot reach the peer (NAT / no public IP); the
+    # supervisor then only accepts inbound connections from that peer.
+    dial: bool = True
     server_id: int | None = None
     # Runtime state maintained by the supervisor.
     state: str = "idle"

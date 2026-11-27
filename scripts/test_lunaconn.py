@@ -295,7 +295,10 @@ def main() -> int:
             "rdp_ignore_cert", "has_password", "ssh_port", "peer",
         ):
             check(f"field {field} present", field in sample)
-        for gone in ("ssh_username", "auth_type", "has_key", "private_key_enc"):
+        for gone in (
+            "ssh_username", "auth_type", "has_key", "private_key_enc",
+            "instance_id", "instance_type", "zone", "public_ip",
+        ):
             check(f"legacy field {gone} absent", gone not in sample)
 
     code, status = client.request("GET", "/api/lunaconn/status")
@@ -329,6 +332,20 @@ def main() -> int:
     check("rdp username stored", real.get("rdp_username") == "Administrator")
     check("connector field removed", "connector" not in real)
     check("dimensions clamped", real.get("rdp_width") == 1024 and real.get("rdp_height") == 768)
+    check("no AWS instance fields", all(
+        gone not in real for gone in ("instance_id", "instance_type", "zone", "public_ip")
+    ))
+
+    print("== server without public IP ==")
+    code, no_ip = client.request(
+        "POST",
+        "/api/servers",
+        {"name": "no-public-ip", "kind": "windows", "rdp_username": "Administrator"},
+    )
+    check("create server with empty host 200", code == 200, str(no_ip)[:200])
+    check("empty host accepted", (no_ip or {}).get("host") == "")
+    if no_ip:
+        client.request("DELETE", f"/api/servers/{no_ip['id']}")
 
     code, patched = client.request(
         "PATCH",

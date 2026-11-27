@@ -12,7 +12,7 @@
 
 - 首次初始化：管理员账号 + 主密码（scrypt → Fernet），远程凭据加密落盘。
 - JWT 登录、admin/operator 两级角色、按实例授权、用户删除保护。
-- 实例浏览：搜索、勾选、状态、规格/可用区/公有 IP；真实实例绑定 LunaConn 节点。
+- 服务器列表：搜索、勾选、在线状态、主机/peer 端点、分组；真实服务器绑定 LunaConn 节点。
 - **LunaConn 远程桌面**：RDP 字节经 LCHP `rdp` 流到面板的 loopback listener，
   aardwolf 再消费；浏览器 canvas 仍只看到 JPEG/PNG 脏矩形。
 - **SSH 终端**：LunaConn 代理本机 sshd，面板用 AsyncSSH 通过 LCHP `ssh` 流
@@ -62,7 +62,9 @@ bash scripts/start.sh
    python agents/lunaconn_agent.py --config lunaconn.yaml
    ```
 
-4. peer 变为「已连接」后，实例行内的远程桌面/SSH/文件按钮即可使用。
+4. peer 变为「已连接」后，服务器行内的远程桌面/SSH/文件按钮即可使用。
+
+> 没有公网 IP 也可以：目标机（或面板）只要有一方可达即可。目标机无公网 IP 时，面板 peer 取消「本机主动拨号」并留空端点，子机 agent 保持 dial: true 主动连面板；服务器的主机字段可以留空。
 
 > 子机也可以主动连面板：agent 的 `dash.endpoints` 指向面板的 `17890`。
 > 面板的 `node_id` 在 **LunaConn** 页顶部显示。
@@ -139,8 +141,8 @@ $env:LUNADASH_E2E_BASE = "http://127.0.0.1:8899"
 ```
 
 `scripts/test_lchp.py` 覆盖：TCP/UDP 双向握手、50 KiB 分片、22% 双向丢包恢复、
-晚启动 peer 重试、文件读写/越界拒绝、RDP loopback 字节转发、错误 PSK 拒绝。
-`scripts/test_lunaconn.py` 覆盖 39 项面板/WebSocket 契约；`scripts/e2e_smoke.py`
+晚启动 peer 重试、文件读写/越界拒绝、RDP loopback 字节转发、无公网 IP 反向拨号、错误 PSK 拒绝。
+`scripts/test_lunaconn.py` 覆盖 46 项面板/WebSocket 契约；`scripts/e2e_smoke.py`
 覆盖 26 项初始化/大盘/RBAC/实例 CRUD/凭据库。
 
 ## 里程碑

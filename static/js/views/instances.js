@@ -1,6 +1,5 @@
-// AWS EC2 console-style instance browser (admin) with a LunaConn remote-desktop entry.
-// Visual/layout inspiration only: instance specs and zones stay vendor-neutral
-// free-form values (editable text) so the same UI fits any provider or on-prem.
+// Server browser (admin) with LunaConn desktop, SSH and file entries.
+// Connectivity lives in the LunaConn peer; a server may have no public IP.
 
 import { api, el, escapeHtml, fmtTime, showToast } from "../common.js";
 import { openModal, modalErrorBox } from "../ui.js";
@@ -10,17 +9,6 @@ import { openLunaConnModal } from "./lunaconn.js";
 import { openSshTerminal } from "./ssh.js";
 import { openFileBrowser } from "./files.js";
 
-// Vendor-neutral resource specs and zones. These are suggestions only — the
-// fields are free-form text, so any provider's naming still works.
-const SPEC_PRESETS = [
-  "1 vCPU / 1 GB",
-  "2 vCPU / 4 GB",
-  "4 vCPU / 8 GB",
-  "8 vCPU / 16 GB",
-  "16 vCPU / 32 GB",
-];
-const ZONE_PRESETS = ["默认", "可用区 A", "可用区 B", "机房 1", "机房 2", "本地 / 内网"];
-const DEFAULT_SPEC = "2 vCPU / 4 GB";
 const KINDS = ["linux", "windows", "mock"];
 const DEFAULT_PORT = 3389;
 const DEFAULT_RDP_WIDTH = 1280;
@@ -45,16 +33,6 @@ function formField(label, control, colClass = "col-12 col-md-6") {
     el("label", { class: "form-label small mb-1" }, label),
     control,
   );
-}
-
-let presetSeq = 0;
-function presetInput(presets, value = "", placeholder = "") {
-  const id = `ld-preset-${++presetSeq}`;
-  const input = textInput(value, { placeholder });
-  input.setAttribute("list", id);
-  const datalist = el("datalist", { id });
-  presets.forEach((preset) => datalist.append(el("option", { value: preset })));
-  return { el: el("div", {}, input, datalist), input };
 }
 
 function kindBadgeClass(kind) {
@@ -238,7 +216,7 @@ export class InstancesView {
       el("thead", {},
         el("tr", {},
           el("th", { class: "col-check" }, this.refs.selectAll),
-          ...["名称", "实例 ID", "实例状态", "规格", "可用区", "公有 IPv4/IPv6", "状态检查", "操作"]
+          ...["名称", "状态", "主机 / LunaConn 端点", "分组", "SSH 端口", "操作"]
             .map((h) => el("th", {}, h)),
         ),
       ),
@@ -299,7 +277,8 @@ export class InstancesView {
     const query = this.search;
     if (!query) return this.servers;
     return this.servers.filter((s) => {
-      const haystack = [s.name, s.instance_id, s.public_ip, s.group, s.instance_type, s.zone]
+      const peer = s.peer || {};
+      const haystack = [s.name, s.host, s.group, s.kind, ...(peer.endpoints || [])]
         .filter(Boolean)
         .join("\n");
       return haystack.includes(query);
@@ -312,7 +291,7 @@ export class InstancesView {
     this.refs.tbody.innerHTML = "";
     if (!rows.length) {
       this.refs.tbody.append(el("tr", {},
-        el("td", { colspan: "9", class: "text-center text-secondary py-4" },
+        el("td", { colspan: "7", class: "text-center text-secondary py-4" },
           this.servers.length ? "没有匹配的实例" : "暂无实例，点击右上角「启动新实例」创建。"),
       ));
     } else {
@@ -363,7 +342,9 @@ export class InstancesView {
 
   row(s) {
     const online = !!s.online;
-    const instanceId = s.instance_id || "—";
+    const peer = s.peer || {};
+    const endpoint = (peer.endpoints || [])[0] || "";
+    const address = s.host || endpoint || "—";
 
     const checkbox = el("input", { type: "checkbox", class: "form-check-input", "aria-label": `选择实例 ${s.name}` });
     checkbox.checked = this.selected.has(s.id);
@@ -379,9 +360,8 @@ export class InstancesView {
       el("div", { class: "d-flex align-items-center flex-wrap gap-1" },
         el("strong", { class: "instance-name" }, s.name),
         ...tags),
+      el("div", { class: "mono small text-secondary" }, `#${s.id}`),
     );
-
-    const idCell = el("td", {}, el("span", { class: "mono small", title: instanceId }, instanceId));
 
     const stateCell = el("td", {},
       el("span", {
@@ -393,17 +373,14 @@ export class InstancesView {
       ),
     );
 
-    const typeCell = el("td", {}, el("span", { class: "mono small" }, s.instance_type || "—"));
-    const zoneCell = el("td", {}, el("span", { class: "small" }, s.zone || "—"));
-
     const addressCell = el("td", {},
-      el("div", { class: "mono small" }, s.public_ip || s.host || "—"),
-      el("div", { class: "mono small text-secondary" }, "IPv6 —"),
+      el("div", { class: "mono small" }, address),
+      endpoint && s.host ? el("div", { class: "mono small text-secondary" }, `LunaConn: ${endpoint}`) : null,
+      !endpoint && !s.host ? el("div", { class: "small text-secondary" }, "等待 LunaConn 反向连接") : null,
     );
 
-    const checkCell = el("td", {},
-      el("span", { class: `small ${online ? "text-success" : "text-secondary"}` }, online ? "已通过" : "正在初始化"),
-    );
+    const groupCell = el("td", {}, el("span", { class: "small" }, s.group || "—"));
+    const sshCell = el("td", {}, el("span", { class: "mono small" }, s.ssh_port || 22));
 
     const actionCell = el("td", { class: "text-nowrap" },
       el("div", { class: "btn-group btn-group-sm" },
@@ -442,7 +419,7 @@ export class InstancesView {
 
     const tr = el("tr", { class: this.selected.has(s.id) ? "selected" : "", dataset: { serverId: String(s.id) } },
       el("td", { class: "col-check" }, checkbox),
-      nameCell, idCell, stateCell, typeCell, zoneCell, addressCell, checkCell, actionCell,
+      nameCell, stateCell, addressCell, groupCell, sshCell, actionCell,
     );
     tr.addEventListener("click", (e) => {
       if (e.target.closest("button, a, input, select, textarea, label")) return;
@@ -538,7 +515,7 @@ export class InstancesView {
       title: "删除实例",
       body: el("div", {},
         el("p", { class: "mb-0" },
-          `确定删除实例「${escapeHtml(s.name)}」${s.instance_id ? `（${escapeHtml(s.instance_id)}）` : ""}？此操作不可撤销。`)),
+          `确定删除服务器「${escapeHtml(s.name)}」#${s.id}？此操作不可撤销。`)),
       okText: "删除",
       danger: true,
     });
@@ -571,13 +548,10 @@ export class InstancesView {
     const kindSel = selectInput(KINDS, s?.kind || "windows", {
       title: "windows（真实 RDP）/ linux（xrdp）/ mock（内置演示桌面）",
     });
-    const hostInput = textInput(s?.host || "", { placeholder: "10.0.0.12 或 win-01.example.com" });
+    const hostInput = textInput(s?.host || "", { placeholder: "可留空；反向 LunaConn 连接不依赖目标 IP" });
     const portInput = textInput(String(s?.port ?? DEFAULT_PORT), { type: "number", min: "1", max: "65535" });
     const sshPortInput = textInput(String(s?.ssh_port ?? 22), { type: "number", min: "1", max: "65535" });
-    const publicIpInput = textInput(s?.public_ip || "", { placeholder: "203.0.113.10" });
     const groupInput = textInput(s?.group || "", { placeholder: "例如 production" });
-    const specField = presetInput(SPEC_PRESETS, s?.instance_type || DEFAULT_SPEC, "如 2 vCPU / 4 GB");
-    const zoneField = presetInput(ZONE_PRESETS, s?.zone || ZONE_PRESETS[0], "如 可用区 A / 机房 1");
 
     const rdpUserInput = textInput(s?.rdp_username || "Administrator", {
       placeholder: "Administrator",
@@ -628,7 +602,7 @@ export class InstancesView {
       if (demo) {
         hostInput.placeholder = "演示实例无需主机地址";
       } else {
-        hostInput.placeholder = "10.0.0.12 或 win-01.example.com";
+        hostInput.placeholder = "可留空；反向 LunaConn 连接不依赖目标 IP";
       }
     };
     kindSel.addEventListener("change", syncKind);
@@ -653,9 +627,6 @@ export class InstancesView {
         formField("主机/IP", hostInput, "col-12 col-md-5"),
         formField("RDP 端口", portInput, "col-4 col-md-2"),
         formField("SSH 端口", sshPortInput, "col-4 col-md-2"),
-        formField("规格", specField.el, "col-6 col-md-3"),
-        formField("可用区", zoneField.el, "col-6 col-md-3"),
-        formField("公有 IPv4", publicIpInput, "col-6 col-md-3"),
         formField("分组 / 标签", groupInput, "col-6 col-md-3"),
       ),
       el("hr", { class: "my-2" }),
@@ -668,20 +639,19 @@ export class InstancesView {
           userPicker.el),
       ),
       el("div", { class: "form-text mt-2" },
-        "远程会话统一由面板内置的 LunaConn 建立：真实实例直连目标 3389，演示实例（类型 mock）使用内置桌面。密码只在凭据库解锁时加密保存，编辑时留空表示沿用已保存的密码。"),
+        "LunaConn 通过独立 peer 建立 RDP/SSH/文件隧道：目标机或面板只要有一方能主动拨号即可，不要求双方都有公网 IP。演示实例（mock）使用内置桌面。密码只在凭据库解锁时加密保存，编辑时留空表示沿用已保存的密码。"),
     );
 
     nameInput.focus();
 
     return openModal({
-      title: isEdit ? `编辑实例 · ${escapeHtml(s.name)}` : "启动新实例",
+      title: isEdit ? `编辑服务器 · ${escapeHtml(s.name)}` : "添加服务器",
       body,
-      okText: isEdit ? "保存" : "启动实例",
+      okText: isEdit ? "保存" : "添加服务器",
       size: "modal-lg",
       onOk: async () => {
         const name = nameInput.value.trim();
         const host = hostInput.value.trim();
-        const publicIp = publicIpInput.value.trim();
         const kind = kindSel.value;
         const isDemo = kind === "mock";
         const port = Number(portInput.value) || DEFAULT_PORT;
@@ -689,10 +659,7 @@ export class InstancesView {
         const height = Number(heightInput.value) || DEFAULT_RDP_HEIGHT;
         const password = isDemo ? "" : passwordInput.value;
 
-        if (!name) throw new Error("实例名称必填");
-        if (!isDemo && !host && !publicIp) {
-          throw new Error("真实实例需要填写主机/IP 地址（LunaConn 直连目标）");
-        }
+        if (!name) throw new Error("服务器名称必填");
         if (!isDemo && (port < 1 || port > 65535)) {
           throw new Error("RDP 端口需在 1–65535 之间");
         }
@@ -708,14 +675,11 @@ export class InstancesView {
 
         const payload = {
           name,
-          host: isDemo ? "" : (host || publicIp),
+          host: isDemo ? "" : host,
           port,
           ssh_port: Number(sshPortInput.value) || 22,
           kind,
           group: groupInput.value.trim(),
-          instance_type: specField.input.value.trim() || DEFAULT_SPEC,
-          zone: zoneField.input.value.trim(),
-          public_ip: publicIp,
           rdp_username: rdpUserInput.value.trim() || "Administrator",
           rdp_domain: rdpDomainInput.value.trim(),
           rdp_width: width,
@@ -730,7 +694,7 @@ export class InstancesView {
         } else {
           await api("/api/servers", { method: "POST", body: payload });
         }
-        showToast(isEdit ? "实例配置已保存" : `实例「${name}」已启动`, "success");
+        showToast(isEdit ? "服务器配置已保存" : `服务器「${name}」已添加`, "success");
         this.refresh();
       },
     });

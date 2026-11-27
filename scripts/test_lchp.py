@@ -289,6 +289,41 @@ async def test_rdp_tunnel() -> None:
         await echo.wait_closed()
 
 
+async def test_reverse_only() -> None:
+    print("== reverse-only / no-public-IP peer ==")
+    a = PeerSupervisor(LocalIdentity("nat-a", "A", "dash"), "127.0.0.1", 19171)
+    b = PeerSupervisor(LocalIdentity("nat-b", "B", "conn"), "127.0.0.1", 19172)
+    a.set_service_provider(lambda conn: {"echo": echo_handler})
+    b.set_service_provider(lambda conn: {"echo": echo_handler})
+    # A cannot reach B (no public IP / NAT): it only accepts B's inbound dial.
+    a.upsert_peer(
+        PeerConfig(
+            "nat-b", "B", [], ["udp", "tcp"], PSK,
+            services=["echo"], retry_interval=0.25, connect_timeout=2.0, dial=False,
+        )
+    )
+    b.upsert_peer(
+        PeerConfig(
+            "nat-a", "A", ["127.0.0.1:19171"], ["udp", "tcp"], PSK,
+            services=["echo"], retry_interval=0.25, connect_timeout=2.0, dial=True,
+        )
+    )
+    await a.start()
+    await b.start()
+    try:
+        connected = await wait_until(lambda: a.is_connected("nat-b") and b.is_connected("nat-a"))
+        check("reverse-only peer connects", connected)
+        await asyncio.sleep(0.25)
+        stream = await a.open_stream("nat-b", "echo", timeout=3)
+        await stream.write(b"reverse-ok")
+        check("reverse-only stream works", await stream.read(32, timeout=3) == b"reverse-ok")
+        await stream.close()
+        peer = a.status()["peers"][0]
+        check("reverse-only peer marks dial disabled", peer.get("dial") is False)
+    finally:
+        await stop_peers(a, b)
+
+
 async def test_handshake_reject() -> None:
     print("== authentication rejection ==")
     a = PeerSupervisor(LocalIdentity("bad-a", "A", "dash"), "127.0.0.1", 19161)
@@ -314,6 +349,7 @@ async def main() -> int:
     await test_retry()
     await test_file()
     await test_rdp_tunnel()
+    await test_reverse_only()
     await test_handshake_reject()
     print(f"\nRESULT: {PASS} passed, {FAIL} failed")
     return 0 if FAIL == 0 else 1
@@ -321,4 +357,3 @@ async def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(asyncio.run(main()))
-

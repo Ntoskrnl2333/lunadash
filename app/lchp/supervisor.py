@@ -199,6 +199,10 @@ class PeerSupervisor:
             while not self._closed:
                 now = time.monotonic()
                 for peer in list(self.peers.values()):
+                    if not peer.dial:
+                        if peer.node_id not in self.connections:
+                            peer.state = "waiting" if peer.enabled else "disabled"
+                        continue
                     if not peer.enabled or peer.node_id in self.connections or peer.node_id in self._dialing:
                         continue
                     if peer.next_attempt is not None and now < peer.next_attempt:
@@ -213,6 +217,9 @@ class PeerSupervisor:
             logger.exception("LCHP dial loop failed")
 
     async def _dial_peer(self, peer: PeerConfig) -> None:
+        if not peer.dial:
+            peer.state = "waiting"
+            return
         if peer.node_id in self.connections or peer.node_id in self._dialing:
             return
         endpoint = peer.endpoint()
@@ -350,7 +357,7 @@ class PeerSupervisor:
                 self.connections.pop(node_id, None)
                 peer = self.peers.get(node_id)
                 if peer is not None:
-                    peer.state = "disconnected"
+                    peer.state = "waiting" if not peer.dial else "disconnected"
                     peer.last_error = conn._close_reason[:240] if conn._close_reason else "连接已断开"
                     peer.next_attempt = time.monotonic() + self._jitter(peer.retry_interval)
                     peer.connected_at = None
@@ -411,6 +418,7 @@ class PeerSupervisor:
                 "services": list(peer.services),
                 "retry_interval": peer.retry_interval,
                 "enabled": peer.enabled,
+                "dial": peer.dial,
                 "state": peer.state,
                 "last_error": peer.last_error,
                 "last_attempt": peer.last_attempt,

@@ -49,9 +49,6 @@ class ServerBase(BaseModel):
     port: int = Field(3389, ge=1, le=65535)
     kind: str = "windows"  # windows | linux (xrdp) | mock (built-in demo)
     group: str = ""
-    instance_type: str = "2 vCPU / 4 GB"
-    zone: str = ""
-    public_ip: str = ""
     rdp_username: str = Field("Administrator", max_length=64)
     rdp_domain: str = Field("", max_length=64)
     rdp_width: int = Field(1280, ge=640, le=1920)
@@ -81,9 +78,6 @@ class ServerUpdate(BaseModel):
     group: str | None = None
     enabled: bool | None = None
     allowed_user_ids: list[int] | None = None
-    instance_type: str | None = None
-    zone: str | None = None
-    public_ip: str | None = None
     rdp_username: str | None = Field(default=None, max_length=64)
     rdp_domain: str | None = Field(default=None, max_length=64)
     rdp_width: int | None = Field(default=None, ge=640, le=1920)
@@ -112,6 +106,7 @@ class PeerCreate(BaseModel):
     )
     retry_interval: float = Field(10.0, ge=1.0, le=3600)
     enabled: bool = True
+    dial: bool = True
     server_id: int | None = None
 
 
@@ -123,6 +118,7 @@ class PeerUpdate(BaseModel):
     services: list[str] | None = None
     retry_interval: float | None = Field(default=None, ge=1.0, le=3600)
     enabled: bool | None = None
+    dial: bool | None = None
     server_id: int | None = None
 
 
@@ -135,6 +131,7 @@ class PeerOut(ORMModel):
     services: list[str] = Field(default_factory=list)
     retry_interval: float
     enabled: bool
+    dial: bool = True
     server_id: int | None
     psk_set: bool = False
     state: str = "idle"
@@ -154,10 +151,6 @@ class ServerOut(ORMModel):
     online: bool
     last_seen: datetime | None
     sysinfo: str
-    instance_id: str
-    instance_type: str
-    zone: str
-    public_ip: str
     rdp_username: str
     rdp_domain: str
     rdp_width: int

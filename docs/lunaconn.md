@@ -50,6 +50,21 @@ LunaDash（控制机）                           LunaConn（子机 / Agent）
 - agent 默认提供 `control/status/ssh/rdp/file`；可用 `services.enabled` 关闭。
 - `file_roots` 为空时 file 服务不注册；非空时只允许这些根目录内的路径。
 
+### 2.3 没有公网 IP 时
+
+LCHP 不要求双方都有公网 IP，只要**至少有一方**能被对方访问：
+
+| 场景 | LunaDash peer | 子机 dash 配置 | 谁发起 |
+|---|---|---|---|
+| 子机无公网 IP | dial: false，端点可空 | dial: true + 面板可达端点 | 子机主动拨面板 |
+| 面板无公网 IP | dial: true + 子机可达端点 | dial: false，端点可空 | 面板主动拨子机 |
+| 双方都有公网 IP | dial: true + 端点 | dial: true + 端点 | 双方都拨，按连接键去重 |
+| 双方都无公网 IP 且不在同一内网 | 无法直连 | 无法直连 | 需要中继/VPN（v1 不做） |
+
+- 面板 peer 编辑框里的「本机主动拨号」取消后，端点可以留空，状态显示**仅入站**。
+- 子机有公网 IP、面板没有时：子机配置 dial: false，由面板主动连子机。
+- 目标服务器本身不需要公网 IP；servers.host 可以留空，RDP/SSH 由 agent 在目标机本地转发。
+
 ## 3. 传输与协议
 
 ### 3.1 LCHP 帧
@@ -128,7 +143,7 @@ $env:LUNADASH_E2E_BASE = "http://127.0.0.1:8899"
 ```
 
 `test_lchp.py` 覆盖：TCP/UDP 双向握手、50 KiB 分片、22% 双向丢包恢复、
-晚启动 peer 重试、文件读写/越界拒绝、RDP loopback 字节转发、错误 PSK 拒绝。
+晚启动 peer 重试、文件读写/越界拒绝、RDP loopback 字节转发、无公网 IP 反向拨号、错误 PSK 拒绝。
 本机双进程实测还覆盖了：UDP 状态上报进入大盘、文件 API、SSH WebSocket
 终端（AsyncSSH over socketpair）、凭据库锁定断开/解锁重连。
 

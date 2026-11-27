@@ -47,18 +47,23 @@ def _peer_from_dict(item: dict[str, Any], default_retry: float) -> PeerConfig:
     psk = str(item.get("psk") or "")
     if len(psk.encode("utf-8")) < 8:
         raise SystemExit(f"peer {node_id} 的 psk 太短")
+    dial = bool(item.get("dial", True))
+    endpoints = [str(v) for v in (item.get("endpoints") or []) if str(v).strip()]
+    if dial and not endpoints:
+        raise SystemExit(f"peer {node_id} 主动拨号但未配置 endpoints；若由对方拨入请设置 dial: false")
     return PeerConfig(
         node_id=node_id,
         name=str(item.get("name") or node_id[:8]),
-        endpoints=[str(v) for v in (item.get("endpoints") or []) if str(v).strip()],
+        endpoints=endpoints,
         transports=[str(v) for v in (item.get("transports") or ["udp", "tcp"]) if str(v) in ("tcp", "udp")]
         or ["udp", "tcp"],
         psk=psk.encode("utf-8"),
         services=[str(v) for v in (item.get("services") or ["control", "status", "ssh", "rdp", "file"])],
         retry_interval=float(item.get("retry_interval") or default_retry),
         connect_timeout=float(item.get("connect_timeout") or 8.0),
-        keepalive=float(item.get("keepalive") or 15.0),
+        keepalive=float(item.get("keepalive") or 5.0),
         enabled=bool(item.get("enabled", True)),
+        dial=dial,
     )
 
 

@@ -4,6 +4,7 @@ import { api, showToast } from "./common.js";
 import { DashboardView } from "./views/dashboard.js";
 import { InstancesView } from "./views/instances.js";
 import { UsersView } from "./views/users.js";
+import { PeersView } from "./views/peers.js";
 import { openVaultModal } from "./views/vault.js";
 
 const authStage = document.getElementById("auth-stage");
@@ -18,6 +19,7 @@ const views = {
     getVaultLocked: () => vaultLocked,
   }),
   instances: new InstancesView(document.getElementById("view-instances")),
+  lunaconn: new PeersView(document.getElementById("view-lunaconn")),
   users: new UsersView(document.getElementById("view-users")),
 };
 let activeView = "dashboard";
@@ -87,7 +89,9 @@ async function enterApp(user) {
   document.getElementById("nav-user").textContent = user.username;
   const navUsers = document.getElementById("nav-users");
   navUsers.classList.toggle("d-none", user.role !== "admin");
-  document.querySelectorAll(".btn-nav[data-view='instances'], .btn-nav[data-view='users']")
+  const navLunaConn = document.getElementById("nav-lunaconn");
+  if (navLunaConn) navLunaConn.classList.toggle("d-none", user.role !== "admin");
+  document.querySelectorAll(".btn-nav[data-view='instances'], .btn-nav[data-view='lunaconn'], .btn-nav[data-view='users']")
     .forEach((b) => b.classList.toggle("d-none", user.role !== "admin" && b.dataset.view !== "dashboard"));
 
   await refreshVaultBadge();

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ..connectors import LunaConnError, test_connection
 from ..connectors.lunaconn import clamp_dimensions
 from ..core.store import store
+from ..lchp.runtime import runtime
 from ..db import get_db
 from ..deps import require_admin
 from ..models import Server, User
@@ -47,12 +48,14 @@ def serialize_server(srv: Server, with_latest: bool = False) -> dict:
         "rdp_width": srv.rdp_width,
         "rdp_height": srv.rdp_height,
         "rdp_ignore_cert": srv.rdp_ignore_cert,
+        "ssh_port": srv.ssh_port or 22,
         "has_password": bool(srv.password_enc),
         "created_at": srv.created_at.isoformat() if srv.created_at else None,
         "allowed_user_ids": [u.id for u in srv.allowed_users],
         "allowed_users": [
             {"id": u.id, "username": u.username} for u in srv.allowed_users
         ],
+        "peer": runtime.peer_summary(srv.peer) if srv.peer is not None else None,
     }
     try:
         data["sysinfo"] = json.loads(srv.sysinfo or "{}")
@@ -105,6 +108,7 @@ def create_server(
         rdp_width=width,
         rdp_height=height,
         rdp_ignore_cert=bool(payload.rdp_ignore_cert),
+        ssh_port=payload.ssh_port or 22,
         enabled=True,
     )
     if kind != "mock" and payload.password:
@@ -154,6 +158,7 @@ def update_server(
         "rdp_username",
         "rdp_domain",
         "rdp_ignore_cert",
+        "ssh_port",
     ):
         value = getattr(payload, field)
         if value is not None:
@@ -186,8 +191,11 @@ def delete_server(
     srv = db.get(Server, server_id)
     if srv is None:
         raise HTTPException(status_code=404, detail="服务器不存在")
+    peer = srv.peer
     db.delete(srv)
     db.commit()
+    if peer is not None and runtime.supervisor is not None:
+        runtime.supervisor.remove_peer(peer.node_id)
     return {"ok": True}
 
 

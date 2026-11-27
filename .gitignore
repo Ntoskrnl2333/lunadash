@@ -227,3 +227,7 @@ work/
 .pipcache/
 .pip-sandbox/
 .venv-local/
+
+# LunaConn agent local config (contains PSK)
+lunaconn.yaml
+agents/lunaconn.yaml

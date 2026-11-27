@@ -7,6 +7,8 @@ import { openModal, modalErrorBox } from "../ui.js";
 import { createPicker } from "../components/picker.js";
 import { openVaultModal } from "./vault.js";
 import { openLunaConnModal } from "./lunaconn.js";
+import { openSshTerminal } from "./ssh.js";
+import { openFileBrowser } from "./files.js";
 
 // Vendor-neutral resource specs and zones. These are suggestions only — the
 // fields are free-form text, so any provider's naming still works.
@@ -412,6 +414,18 @@ export class InstancesView {
           onclick: () => this.openRemoteDesktop(s),
         }, el("i", { class: "bi bi-display" })),
         el("button", {
+          class: "btn btn-outline-secondary",
+          type: "button",
+          title: "SSH 终端",
+          onclick: () => openSshTerminal(s),
+        }, el("i", { class: "bi bi-terminal" })),
+        el("button", {
+          class: "btn btn-outline-secondary",
+          type: "button",
+          title: "文件管理",
+          onclick: () => openFileBrowser(s),
+        }, el("i", { class: "bi bi-folder2-open" })),
+        el("button", {
           class: "btn btn-outline-primary",
           type: "button",
           title: "编辑配置",
@@ -559,6 +573,7 @@ export class InstancesView {
     });
     const hostInput = textInput(s?.host || "", { placeholder: "10.0.0.12 或 win-01.example.com" });
     const portInput = textInput(String(s?.port ?? DEFAULT_PORT), { type: "number", min: "1", max: "65535" });
+    const sshPortInput = textInput(String(s?.ssh_port ?? 22), { type: "number", min: "1", max: "65535" });
     const publicIpInput = textInput(s?.public_ip || "", { placeholder: "203.0.113.10" });
     const groupInput = textInput(s?.group || "", { placeholder: "例如 production" });
     const specField = presetInput(SPEC_PRESETS, s?.instance_type || DEFAULT_SPEC, "如 2 vCPU / 4 GB");
@@ -609,6 +624,7 @@ export class InstancesView {
       certField.classList.toggle("d-none", demo);
       hostInput.disabled = demo;
       portInput.disabled = demo;
+      sshPortInput.disabled = demo;
       if (demo) {
         hostInput.placeholder = "演示实例无需主机地址";
       } else {
@@ -635,7 +651,8 @@ export class InstancesView {
         formField("名称 *", nameInput, "col-12 col-md-6"),
         formField("类型", kindSel, "col-6 col-md-3"),
         formField("主机/IP", hostInput, "col-12 col-md-5"),
-        formField("端口", portInput, "col-4 col-md-2"),
+        formField("RDP 端口", portInput, "col-4 col-md-2"),
+        formField("SSH 端口", sshPortInput, "col-4 col-md-2"),
         formField("规格", specField.el, "col-6 col-md-3"),
         formField("可用区", zoneField.el, "col-6 col-md-3"),
         formField("公有 IPv4", publicIpInput, "col-6 col-md-3"),
@@ -693,6 +710,7 @@ export class InstancesView {
           name,
           host: isDemo ? "" : (host || publicIp),
           port,
+          ssh_port: Number(sshPortInput.value) || 22,
           kind,
           group: groupInput.value.trim(),
           instance_type: specField.input.value.trim() || DEFAULT_SPEC,

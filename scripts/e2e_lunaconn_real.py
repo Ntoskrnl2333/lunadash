@@ -124,6 +124,9 @@ def main() -> int:
     parser.add_argument("--admin-password", default="admin-pass-123")
     parser.add_argument("--master-password", default="master-pass-456")
     parser.add_argument("--server-id", type=int, default=None, help="reuse an existing instance")
+    parser.add_argument("--peer-node-id", default="", help="LunaConn agent node_id (enables LCHP tunnel)")
+    parser.add_argument("--peer-endpoint", default="", help="LunaConn agent host:port (default <host>:17890)")
+    parser.add_argument("--peer-psk", default="", help="LCHP PSK; required with --peer-node-id")
     parser.add_argument("--save", default="work/vm/real-rdp.png")
     args = parser.parse_args()
 
@@ -166,6 +169,39 @@ def main() -> int:
             raise SystemExit(f"create server failed: HTTP {code} {server}")
         server_id = server["id"]
         created = True
+
+    if args.peer_node_id:
+        if not args.peer_psk:
+            raise SystemExit("--peer-node-id requires --peer-psk")
+        endpoint = args.peer_endpoint or f"{args.host}:17890"
+        code, peer = client.req(
+            "POST",
+            "/api/lunaconn/peers",
+            {
+                "node_id": args.peer_node_id,
+                "name": args.peer_node_id[:8],
+                "endpoints": [endpoint],
+                "transports": ["udp", "tcp"],
+                "psk": args.peer_psk,
+                "services": ["control", "status", "ssh", "rdp", "file"],
+                "retry_interval": 10,
+                "enabled": True,
+                "server_id": server_id,
+            },
+        )
+        if code != 200:
+            raise SystemExit(f"create LunaConn peer failed: HTTP {code} {peer}")
+        print(f"peer: {peer.get('node_id')} -> {endpoint}")
+        for _ in range(20):
+            code, status = client.req("GET", "/api/lunaconn/status")
+            if code == 200 and any(
+                p.get("node_id") == args.peer_node_id and p.get("state") == "connected"
+                for p in status.get("peers", [])
+            ):
+                break
+            time.sleep(0.5)
+        else:
+            print("warning: LunaConn peer not connected yet; RDP test may fail")
 
     try:
         code, result = client.req("POST", f"/api/servers/{server_id}/test", {})

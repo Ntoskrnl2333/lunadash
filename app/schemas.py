@@ -57,7 +57,7 @@ class ServerBase(BaseModel):
     rdp_width: int = Field(1280, ge=640, le=1920)
     rdp_height: int = Field(800, ge=480, le=1200)
     rdp_ignore_cert: bool = True
-
+    ssh_port: int = Field(22, ge=1, le=65535)
 
 class ServerCreate(ServerBase):
     allowed_user_ids: list[int] = Field(default_factory=list)
@@ -89,6 +89,7 @@ class ServerUpdate(BaseModel):
     rdp_width: int | None = Field(default=None, ge=640, le=1920)
     rdp_height: int | None = Field(default=None, ge=480, le=1200)
     rdp_ignore_cert: bool | None = None
+    ssh_port: int | None = Field(default=None, ge=1, le=65535)
     password: str | None = None
     # Backwards-compatible alias for the old ``username`` field.
     username: str | None = None
@@ -98,6 +99,48 @@ class ServerUpdate(BaseModel):
         if self.username and not self.rdp_username:
             self.rdp_username = self.username.strip() or None
         return self
+
+
+class PeerCreate(BaseModel):
+    node_id: str = Field(min_length=8, max_length=64)
+    name: str = Field("", max_length=128)
+    endpoints: list[str] = Field(default_factory=list)
+    transports: list[str] = Field(default_factory=lambda: ["udp", "tcp"])
+    psk: str = Field(min_length=8, max_length=512)
+    services: list[str] = Field(
+        default_factory=lambda: ["control", "status", "ssh", "rdp", "file"]
+    )
+    retry_interval: float = Field(10.0, ge=1.0, le=3600)
+    enabled: bool = True
+    server_id: int | None = None
+
+
+class PeerUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=128)
+    endpoints: list[str] | None = None
+    transports: list[str] | None = None
+    psk: str | None = Field(default=None, min_length=8, max_length=512)
+    services: list[str] | None = None
+    retry_interval: float | None = Field(default=None, ge=1.0, le=3600)
+    enabled: bool | None = None
+    server_id: int | None = None
+
+
+class PeerOut(ORMModel):
+    id: int
+    node_id: str
+    name: str
+    endpoints: list[str] = Field(default_factory=list)
+    transports: list[str] = Field(default_factory=list)
+    services: list[str] = Field(default_factory=list)
+    retry_interval: float
+    enabled: bool
+    server_id: int | None
+    psk_set: bool = False
+    state: str = "idle"
+    last_error: str = ""
+    transport: str = ""
+    connected_at: float | None = None
 
 
 class ServerOut(ORMModel):
@@ -120,6 +163,7 @@ class ServerOut(ORMModel):
     rdp_width: int
     rdp_height: int
     rdp_ignore_cert: bool
+    ssh_port: int
 
 # --- metrics ---------------------------------------------------------------- #
 

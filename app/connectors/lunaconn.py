@@ -262,6 +262,7 @@ class RDPDesktopSession:
         self.security = ""
         self._buffer = Image.new("RGB", (self.width, self.height), (0, 0, 0))
         self._conn: Any = None
+        self._tunnel: Any = None
         self._reader_task: asyncio.Task | None = None
         self._closed = False
         self._first_paint = False
@@ -294,6 +295,7 @@ class RDPDesktopSession:
 
     async def _connect(self) -> None:
         host = (getattr(self.server, "host", "") or "").strip()
+        remote_host = host
         if not host:
             raise LunaConnError("未配置 RDP 主机地址")
         if not getattr(self.server, "rdp_username", ""):
@@ -304,6 +306,18 @@ class RDPDesktopSession:
             raise LunaConnError("RDP 端口无效") from exc
         if not 1 <= port <= 65535:
             raise LunaConnError("RDP 端口必须在 1–65535 之间")
+
+        # All RDP bytes go through the LCHP hybrid port.  The panel opens a
+        # loopback listener and the LunaConn peer proxies its local 3389.
+        try:
+            from ..lchp.runtime import runtime
+
+            self._tunnel = await runtime.open_rdp_endpoint(
+                int(getattr(self.server, "id", 0)), port
+            )
+        except Exception as exc:
+            raise LunaConnError(f"LunaConn 节点不可用：{str(exc)[:180]}") from exc
+        host, port = self._tunnel.host, self._tunnel.port
 
         password = _decrypt_password(self.server)
         domain = (getattr(self.server, "rdp_domain", "") or "").strip() or None
@@ -333,7 +347,7 @@ class RDPDesktopSession:
         target = RDPTarget(
             ip=host,
             port=port,
-            hostname=host,
+            hostname=remote_host,
             timeout=10,
             domain=domain,
             unsafe_ssl=bool(getattr(self.server, "rdp_ignore_cert", True)),
@@ -595,6 +609,13 @@ class RDPDesktopSession:
         if connection is not None:
             try:
                 await asyncio.wait_for(connection.terminate(), timeout=5)
+            except BaseException:
+                pass
+        tunnel = self._tunnel
+        self._tunnel = None
+        if tunnel is not None:
+            try:
+                await tunnel.close()
             except BaseException:
                 pass
 

@@ -7,10 +7,11 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import auth, lunaconn, metrics, servers, setup, users
+from .api import auth, files, lunaconn, metrics, peers, servers, setup, ssh, users
 from .config import settings
 from .core.mock_agent import MockAgent
 from .db import init_db
+from .lchp.runtime import runtime
 from .security import vault
 
 _mock_thread: MockAgent | None = None
@@ -27,7 +28,9 @@ async def lifespan(app: FastAPI):
         vault.unlock(settings.master_password_env)
     _mock_thread = MockAgent()
     _mock_thread.start()
+    await runtime.start()
     yield
+    await runtime.stop()
     if _mock_thread is not None:
         _mock_thread.stop()
 
@@ -40,7 +43,10 @@ def create_app() -> FastAPI:
     app.include_router(users.router, prefix="/api")
     app.include_router(servers.router, prefix="/api")
     app.include_router(metrics.router, prefix="/api")
+    app.include_router(peers.router, prefix="/api")
+    app.include_router(files.router, prefix="/api")
     app.include_router(lunaconn.router)
+    app.include_router(ssh.router)
 
     @app.get("/api/health")
     def health() -> dict:

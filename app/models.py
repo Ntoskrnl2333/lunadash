@@ -69,8 +69,34 @@ class Server(Base):
     rdp_height: Mapped[int] = mapped_column(Integer, default=800)
     rdp_ignore_cert: Mapped[bool] = mapped_column(Boolean, default=True)
     password_enc: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    ssh_port: Mapped[int] = mapped_column(Integer, default=22)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     allowed_users: Mapped[list[User]] = relationship(
         secondary=server_users, back_populates="servers"
     )
+    peer: Mapped["LunaPeer | None"] = relationship(
+        back_populates="server", uselist=False, cascade="all, delete-orphan"
+    )
+
+
+class LunaPeer(Base):
+    __tablename__ = "luna_peers"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    node_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(128), default="")
+    endpoints_json: Mapped[str] = mapped_column(String(1024), default="[]")
+    transports_json: Mapped[str] = mapped_column(String(64), default='["udp", "tcp"]')
+    psk_enc: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    services_json: Mapped[str] = mapped_column(
+        String(512), default='["control", "status", "ssh", "rdp", "file"]'
+    )
+    retry_interval: Mapped[float] = mapped_column(Float, default=10.0)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    server_id: Mapped[int | None] = mapped_column(
+        ForeignKey("servers.id", ondelete="CASCADE"), unique=True, nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    server: Mapped["Server | None"] = relationship(back_populates="peer")

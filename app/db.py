@@ -41,6 +41,7 @@ _SERVER_COLUMNS = {
     "rdp_height": "INTEGER DEFAULT 800",
     "rdp_ignore_cert": "BOOLEAN DEFAULT 1",
     "password_enc": "VARCHAR(2048)",
+    "ssh_port": "INTEGER DEFAULT 22",
 }
 
 # Old demo seeds (connector=mock) carried AWS-style values from the first
@@ -141,6 +142,7 @@ def _migrate_sqlite() -> None:
         conn.exec_driver_sql(
             "UPDATE servers SET rdp_ignore_cert = 1 WHERE rdp_ignore_cert IS NULL"
         )
+        conn.exec_driver_sql("UPDATE servers SET ssh_port = 22 WHERE ssh_port IS NULL")
 
         # The old multi-connector credential columns are not part of the model.
         # Drop them after the username backfill above (they may be NOT NULL and

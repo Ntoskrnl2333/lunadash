@@ -9,4 +9,8 @@ bcrypt>=4.1
 # --- LunaConn remote desktop ---
 aardwolf>=0.2.17      # headless async RDP client (service side)
 pillow>=10            # framebuffer / dirty-rect encoding
-# psutil              # used by agents/lunadash-agent.py (target machines)
+
+# --- LunaConn LCHP SSH terminal ---
+asyncssh>=2.14     # SSH terminal over LCHP
+pyyaml>=6.0        # LunaConn agent config
+psutil>=5.9        # status metrics

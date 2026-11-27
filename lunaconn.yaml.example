@@ -1,0 +1,34 @@
+# LunaConn agent (sub-machine) configuration.
+# Copy to lunaconn.yaml and fill in node.id and the LunaDash peer PSK.
+node:
+  id: "6f2f0d0e-0000-4000-8000-000000000001"   # stable UUID; must match LunaDash peer
+  name: "win10-lab"
+  listen: "0.0.0.0"
+  port: 17890
+
+# LunaDash (control machine). Both sides can dial; keep the same PSK and
+# node_id as configured in the panel's LunaConn page.
+dash:
+  node_id: "d2b9b5b0-0000-4000-8000-000000000002"
+  name: "lunadash"
+  endpoints: ["192.168.52.1:17890"]
+  transports: ["udp", "tcp"]
+  psk: "replace-with-at-least-32-random-bytes"
+  services: ["control", "status", "ssh", "rdp", "file"]
+  retry_interval: 10
+  connect_timeout: 8
+  keepalive: 5
+  enabled: true
+
+services:
+  enabled: ["control", "status", "ssh", "rdp", "file"]
+  ssh_host: "127.0.0.1"
+  ssh_port: 22
+  rdp_host: "127.0.0.1"
+  rdp_port: 3389
+  status_interval: 5
+  file_roots: []            # e.g. ["C:\\Share", "D:\\Data"]; empty disables file service
+  file_write: true
+
+retry_interval: 10
+

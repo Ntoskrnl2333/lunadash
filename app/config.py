@@ -32,6 +32,13 @@ class Settings:
         self.ring_seconds = int(os.environ.get("LUNADASH_RING_SECONDS", "1800"))
         self.offline_after_s = float(os.environ.get("LUNADASH_OFFLINE_AFTER", "15"))
 
+        # LunaConn hybrid protocol (LCHP)
+        self.lchp_host = os.environ.get("LUNADASH_LCHP_HOST", "0.0.0.0")
+        self.lchp_port = int(os.environ.get("LUNADASH_LCHP_PORT", "17890"))
+        self.lchp_enabled = os.environ.get("LUNADASH_LCHP_ENABLED", "1") not in ("0", "false", "False")
+        self.lchp_retry_interval = float(os.environ.get("LUNADASH_LCHP_RETRY", "10"))
+        self.lchp_node_path = self.data_dir / "lunaconn-node.json"
+
     @property
     def db_path(self) -> Path:
         return self.data_dir / "lunadash.db"
@@ -39,6 +46,4 @@ class Settings:
     @property
     def secret_path(self) -> Path:
         return self.data_dir / "vault.json"
-
-
 settings = Settings()

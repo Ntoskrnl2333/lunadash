@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db, init_db
 from ..models import Server, User
 from ..schemas import InitRequest, SetupStatus, UnlockRequest
+from ..lchp.runtime import runtime
 from ..security import hash_password, vault
 
 router = APIRouter(tags=["setup"])
@@ -82,11 +83,13 @@ def vault_unlock(req: UnlockRequest) -> dict:
     if not vault.exists():
         raise HTTPException(status_code=409, detail="凭据库尚未初始化")
     if vault.unlock(req.master_password):
+        runtime.reload_peers()
         return {"ok": True}
     raise HTTPException(status_code=401, detail="主密码错误")
 
 
 @router.post("/vault/lock")
-def vault_lock() -> dict:
+async def vault_lock() -> dict:
+    await runtime.disconnect_all()
     vault.lock()
     return {"ok": True}

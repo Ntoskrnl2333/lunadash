@@ -290,10 +290,20 @@ def main() -> int:
     check("connector selection removed", all("connector" not in s for s in servers))
     if servers:
         sample = servers[0]
-        for field in ("rdp_username", "rdp_domain", "rdp_width", "rdp_height", "rdp_ignore_cert", "has_password"):
+        for field in (
+            "rdp_username", "rdp_domain", "rdp_width", "rdp_height",
+            "rdp_ignore_cert", "has_password", "ssh_port", "peer",
+        ):
             check(f"field {field} present", field in sample)
         for gone in ("ssh_username", "auth_type", "has_key", "private_key_enc"):
             check(f"legacy field {gone} absent", gone not in sample)
+
+    code, status = client.request("GET", "/api/lunaconn/status")
+    check("LCHP status 200", code == 200 and isinstance(status, dict))
+    check("LCHP node identity", bool((status or {}).get("node_id")))
+    check("LCHP hybrid port", bool((status or {}).get("tcp")) and bool((status or {}).get("udp")))
+    code, peers = client.request("GET", "/api/lunaconn/peers")
+    check("LCHP peer list 200", code == 200 and isinstance(peers, list))
 
     print("== create/update real LunaConn instance ==")
     code, real = client.request(

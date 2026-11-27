@@ -1,8 +1,9 @@
 # lunadash v1 设计定稿
 
-> **v2 变更（LunaConn，2026-11）**：SSH / WinRM / Docker 连接器与 xterm 终端已全部
-> 移除；面板只提供内置 LunaConn 远程会话，真实 RDP 经服务端 aardwolf 转成
-> WebSocket 桌面帧，详见 [lunaconn.md](lunaconn.md)。本文保留 v1 历史背景。
+> **v3 变更（LCHP，2026-11）**：SSH / WinRM / Docker 连接器与 xterm 终端已全部
+> 移除；RDP、SSH、文件、状态、控制统一走 LunaConn 混合业务端口 17890/TCP+UDP。
+> 详见 [lunaconn.md](lunaconn.md) 与 [lunaconn-hybrid-protocol.md](lunaconn-hybrid-protocol.md)。
+> 本文保留 v1 历史背景。
 
 > 来源：/grill-me 四轮需求盘问（2025）。本文档是唯一权威需求基线，开发以此为据。
 

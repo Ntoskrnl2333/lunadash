@@ -1,11 +1,11 @@
-"""Smoke test WebRDP against a real RDP target through the panel API.
+"""Smoke test LunaConn against a real RDP target through the panel API.
 
 Example::
 
-    .venv\\Scripts\\python.exe scripts\\e2e_webrdp_real.py \
+    .venv\\Scripts\\python.exe scripts\\e2e_lunaconn_real.py \
         --base http://127.0.0.1:8899 --host 192.168.2.254 --user admin --password '***'
 
-It creates a temporary WebRDP instance, runs POST /api/servers/{id}/test, opens
+It creates a temporary LunaConn instance, runs POST /api/servers/{id}/test, opens
 the WebSocket, decodes the first desktop frame and writes a PNG for inspection.
 The temporary instance is deleted afterwards.
 """
@@ -74,15 +74,15 @@ def recv_frame(ws):
             if isinstance(message, bytes):
                 return message
             if isinstance(message, str) and '"error"' in message:
-                raise SystemExit(f"WebRDP error frame: {message}")
+                raise SystemExit(f"LunaConn error frame: {message}")
             if isinstance(message, str) and '"exit"' in message:
-                raise SystemExit(f"WebRDP exit frame: {message}")
+                raise SystemExit(f"LunaConn exit frame: {message}")
 
     return _inner()
 
 
 async def capture(base_ws: str, cookie: str, server_id: int, save: str) -> None:
-    url = f"{base_ws}/ws/servers/{server_id}/webrdp"
+    url = f"{base_ws}/ws/servers/{server_id}/lunaconn"
     kwargs = {"open_timeout": 15, "close_timeout": 5, "max_size": 16 * 1024 * 1024}
     try:
         conn = websockets.connect(url, additional_headers={"Cookie": cookie}, **kwargs)
@@ -91,7 +91,7 @@ async def capture(base_ws: str, cookie: str, server_id: int, save: str) -> None:
     async with conn as ws:
         frame = await asyncio.wait_for(recv_frame(ws), timeout=45)
         if len(frame) < 10:
-            raise SystemExit("short WebRDP frame")
+            raise SystemExit("short LunaConn frame")
         fmt = frame[1]
         x = int.from_bytes(frame[2:4], "little")
         y = int.from_bytes(frame[4:6], "little")
@@ -113,7 +113,7 @@ async def capture(base_ws: str, cookie: str, server_id: int, save: str) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="WebRDP real-target smoke test")
+    parser = argparse.ArgumentParser(description="LunaConn real-target smoke test")
     parser.add_argument("--base", default="http://127.0.0.1:8899")
     parser.add_argument("--host", required=True, help="RDP target host/IP")
     parser.add_argument("--port", type=int, default=3389)
@@ -150,11 +150,10 @@ def main() -> int:
             "POST",
             "/api/servers",
             {
-                "name": f"webrdp-real-{int(time.time())}",
+                "name": f"lunaconn-real-{int(time.time())}",
                 "host": args.host,
                 "port": args.port,
                 "kind": "windows",
-                "connector": "webrdp",
                 "rdp_username": args.user,
                 "rdp_domain": args.domain,
                 "password": args.password,

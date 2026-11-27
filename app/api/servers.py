@@ -1,4 +1,4 @@
-"""Server CRUD + WebRDP connection test (admin) with per-user grants."""
+"""Server CRUD + LunaConn connection test (admin) with per-user grants."""
 from __future__ import annotations
 
 import json
@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..connectors import ConnectorError, test_connection
-from ..connectors.webrdp import clamp_dimensions
+from ..connectors import LunaConnError, test_connection
+from ..connectors.lunaconn import clamp_dimensions
 from ..core.store import store
 from ..db import get_db
 from ..deps import require_admin
@@ -19,22 +19,12 @@ from ..security import vault
 router = APIRouter(prefix="/servers", tags=["servers"])
 
 _ALLOWED_KINDS = {"windows", "linux", "mock"}
-_ONLY_CONNECTOR = "webrdp"
 
 
 def _validate_kind(value: str) -> str:
     if value not in _ALLOWED_KINDS:
         raise HTTPException(status_code=422, detail="kind 必须为 windows/linux/mock")
     return value
-
-
-def _validate_connector(value: str | None) -> str:
-    if value is not None and value != _ONLY_CONNECTOR:
-        raise HTTPException(
-            status_code=422,
-            detail="connector 只支持 webrdp（SSH/WinRM/Docker 连接器已移除）",
-        )
-    return _ONLY_CONNECTOR
 
 
 def serialize_server(srv: Server, with_latest: bool = False) -> dict:
@@ -45,7 +35,6 @@ def serialize_server(srv: Server, with_latest: bool = False) -> dict:
         "port": srv.port,
         "kind": srv.kind,
         "group": srv.group,
-        "connector": srv.connector,
         "enabled": srv.enabled,
         "online": srv.online,
         "last_seen": srv.last_seen.isoformat() if srv.last_seen else None,
@@ -91,7 +80,6 @@ def create_server(
     db: Session = Depends(get_db),
 ):
     kind = _validate_kind(payload.kind)
-    connector = _validate_connector(payload.connector)
 
     host = (payload.host or "").strip()
     public_ip = (payload.public_ip or "").strip()
@@ -109,7 +97,6 @@ def create_server(
         port=payload.port or 3389,
         kind=kind,
         group=payload.group.strip(),
-        connector=connector,
         instance_type=payload.instance_type or "2 vCPU / 4 GB",
         zone=payload.zone or "",
         public_ip=public_ip or host,
@@ -143,8 +130,6 @@ def update_server(
     if srv is None:
         raise HTTPException(status_code=404, detail="服务器不存在")
 
-    if payload.connector is not None:
-        _validate_connector(payload.connector)
     if payload.kind is not None:
         _validate_kind(payload.kind)
     if payload.port is not None and not 1 <= payload.port <= 65535:
@@ -185,7 +170,6 @@ def update_server(
     if not (srv.rdp_username or "").strip():
         raise HTTPException(status_code=422, detail="RDP 用户名不能为空")
 
-    srv.connector = _ONLY_CONNECTOR
     if payload.allowed_user_ids is not None:
         users = db.scalars(select(User).where(User.id.in_(payload.allowed_user_ids))).all()
         srv.allowed_users = list(users)
@@ -218,7 +202,7 @@ async def test_server(
         raise HTTPException(status_code=404, detail="服务器不存在")
     try:
         result = await test_connection(srv)
-    except ConnectorError as exc:
+    except LunaConnError as exc:
         return {"ok": False, "detail": str(exc), "latency_ms": None}
     except Exception as exc:  # noqa: BLE001 - never expose a traceback to the UI
         return {"ok": False, "detail": f"测试失败：{str(exc)[:180]}", "latency_ms": None}

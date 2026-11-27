@@ -57,8 +57,6 @@ class Server(Base):
     last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # System info cached from latest agent report
     sysinfo: Mapped[str] = mapped_column(String(1024), default="{}")  # JSON: os/arch/kernel/hostname
-    # WebRDP is the only supported connector; older rows are migrated in db.py.
-    connector: Mapped[str] = mapped_column(String(16), default="webrdp")
     # EC2-like instance attributes (vendor-neutral, free-form values)
     instance_id: Mapped[str] = mapped_column(String(32), unique=True, index=True, default=_new_instance_id)
     instance_type: Mapped[str] = mapped_column(String(64), default="2 vCPU / 4 GB")

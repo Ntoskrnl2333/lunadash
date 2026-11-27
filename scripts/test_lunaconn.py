@@ -1,13 +1,13 @@
-"""End-to-end test for the WebRDP connector / WebSocket protocol.
+"""End-to-end test for the LunaConn session / WebSocket protocol.
 
 Run against a disposable lunadash instance, for example::
 
-    $env:LUNADASH_HOME = "work/data-webrdp-test"
+    $env:LUNADASH_HOME = "work/data-lunaconn-test"
     .venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8899
-    .venv\\Scripts\\python.exe scripts/test_webrdp.py --port 8899
+    .venv\\Scripts\\python.exe scripts/test_lunaconn.py --port 8899
 
 The script initialises an empty instance when needed, logs in, verifies the
-WebRDP-only data contract, opens a demo WebRDP session (kind=mock), decodes
+LunaConn-only data contract, opens a demo LunaConn session (kind=mock), decodes
 binary frames, exercises input/ping, and checks the auth/session close codes.
 """
 from __future__ import annotations
@@ -163,7 +163,7 @@ def _is_ready(message) -> bool:
 
 
 async def check_demo_websocket(base_ws: str, cookie: str, demo: dict) -> None:
-    url = f"{base_ws}/ws/servers/{demo['id']}/webrdp"
+    url = f"{base_ws}/ws/servers/{demo['id']}/lunaconn"
     print(f"== demo WebSocket {url} ==")
     async with ws_connect(url, cookie) as ws:
         try:
@@ -189,7 +189,7 @@ async def check_demo_websocket(base_ws: str, cookie: str, demo: dict) -> None:
             check("demo: decodable image", image.size == (w, h), f"{image.size} vs {(w, h)}")
 
         await ws.send(json.dumps({"type": "mouse", "action": "move", "x": 20, "y": 20}))
-        await ws.send(json.dumps({"type": "text", "text": "webrdp-e2e"}))
+        await ws.send(json.dumps({"type": "text", "text": "lunaconn-e2e"}))
         await ws.send(json.dumps({"type": "key", "code": "Enter", "down": True}))
         await ws.send(json.dumps({"type": "key", "code": "Enter", "down": False}))
         await ws.send(json.dumps({"type": "quality", "jpeg": 55}))
@@ -211,7 +211,7 @@ async def check_demo_websocket(base_ws: str, cookie: str, demo: dict) -> None:
 async def check_anonymous(base_ws: str, server_id: int) -> None:
     code = None
     try:
-        async with ws_connect(f"{base_ws}/ws/servers/{server_id}/webrdp", None) as ws:
+        async with ws_connect(f"{base_ws}/ws/servers/{server_id}/lunaconn", None) as ws:
             try:
                 while True:
                     await asyncio.wait_for(ws.recv(), timeout=5)
@@ -225,7 +225,7 @@ async def check_anonymous(base_ws: str, server_id: int) -> None:
 async def check_vault_locked(base_ws: str, cookie: str, real_id: int) -> None:
     code = None
     try:
-        async with ws_connect(f"{base_ws}/ws/servers/{real_id}/webrdp", cookie) as ws:
+        async with ws_connect(f"{base_ws}/ws/servers/{real_id}/lunaconn", cookie) as ws:
             try:
                 while True:
                     await asyncio.wait_for(ws.recv(), timeout=5)
@@ -237,7 +237,7 @@ async def check_vault_locked(base_ws: str, cookie: str, real_id: int) -> None:
 
 
 async def check_session_conflict(base_ws: str, cookie: str, demo: dict) -> None:
-    url = f"{base_ws}/ws/servers/{demo['id']}/webrdp"
+    url = f"{base_ws}/ws/servers/{demo['id']}/lunaconn"
     first = await ws_connect(url, cookie).__aenter__()
     try:
         await recv_until(first, _is_ready, timeout=12)
@@ -267,7 +267,7 @@ async def async_tests(base_ws: str, client: HttpClient, demo: dict, real_id: int
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="lunadash WebRDP e2e test")
+    parser = argparse.ArgumentParser(description="lunadash LunaConn e2e test")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8899)
     parser.add_argument("--admin-user", default=ADMIN_USER)
@@ -287,11 +287,7 @@ def main() -> int:
     servers = servers or []
     demos = [s for s in servers if s.get("kind") == "mock"]
     check("demo instances seeded", len(demos) >= 3, f"got {len(demos)}")
-    check(
-        "only webrdp connector",
-        all(s.get("connector") == "webrdp" for s in servers),
-        str({s.get("connector") for s in servers}),
-    )
+    check("connector selection removed", all("connector" not in s for s in servers))
     if servers:
         sample = servers[0]
         for field in ("rdp_username", "rdp_domain", "rdp_width", "rdp_height", "rdp_ignore_cert", "has_password"):
@@ -299,24 +295,15 @@ def main() -> int:
         for gone in ("ssh_username", "auth_type", "has_key", "private_key_enc"):
             check(f"legacy field {gone} absent", gone not in sample)
 
-    print("== validate connector allow-list ==")
-    code, body = client.request(
-        "POST",
-        "/api/servers",
-        {"name": "ssh-should-fail", "host": "10.0.0.1", "connector": "ssh"},
-    )
-    check("reject ssh connector (422)", code == 422, str(code))
-
-    print("== create/update real WebRDP instance ==")
+    print("== create/update real LunaConn instance ==")
     code, real = client.request(
         "POST",
         "/api/servers",
         {
-            "name": "webrdp-e2e-real",
+            "name": "lunaconn-e2e-real",
             "host": "10.255.255.1",
             "port": 3389,
             "kind": "windows",
-            "connector": "webrdp",
             "rdp_username": "Administrator",
             "rdp_domain": "",
             "rdp_width": 1024,
@@ -330,6 +317,7 @@ def main() -> int:
     check("password stored flag", bool(real and real.get("has_password") is True))
     check("password not echoed", "s3cret-rdp-pass" not in json.dumps(real))
     check("rdp username stored", real.get("rdp_username") == "Administrator")
+    check("connector field removed", "connector" not in real)
     check("dimensions clamped", real.get("rdp_width") == 1024 and real.get("rdp_height") == 768)
 
     code, patched = client.request(
@@ -345,7 +333,7 @@ def main() -> int:
         code, body = client.request(
             "POST",
             "/api/servers",
-            {"name": "locked", "host": "10.0.0.2", "connector": "webrdp", "password": "x"},
+            {"name": "locked", "host": "10.0.0.2", "password": "x"},
         )
         check("locked vault rejects password save (423)", code == 423, str(code))
         asyncio.run(async_tests(base_ws, client, demos[0], real_id))

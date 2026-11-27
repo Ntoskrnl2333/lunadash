@@ -1,4 +1,4 @@
-// AWS EC2 console-style instance browser (admin) with a WebRDP remote-desktop entry.
+// AWS EC2 console-style instance browser (admin) with a LunaConn remote-desktop entry.
 // Visual/layout inspiration only: instance specs and zones stay vendor-neutral
 // free-form values (editable text) so the same UI fits any provider or on-prem.
 
@@ -6,7 +6,7 @@ import { api, el, escapeHtml, fmtTime, showToast } from "../common.js";
 import { openModal, modalErrorBox } from "../ui.js";
 import { createPicker } from "../components/picker.js";
 import { openVaultModal } from "./vault.js";
-import { openWebRDPModal } from "./webrdp.js";
+import { openLunaConnModal } from "./lunaconn.js";
 
 // Vendor-neutral resource specs and zones. These are suggestions only — the
 // fields are free-form text, so any provider's naming still works.
@@ -20,7 +20,6 @@ const SPEC_PRESETS = [
 const ZONE_PRESETS = ["默认", "可用区 A", "可用区 B", "机房 1", "机房 2", "本地 / 内网"];
 const DEFAULT_SPEC = "2 vCPU / 4 GB";
 const KINDS = ["linux", "windows", "mock"];
-const CONNECTORS = ["webrdp"];
 const DEFAULT_PORT = 3389;
 const DEFAULT_RDP_WIDTH = 1280;
 const DEFAULT_RDP_HEIGHT = 800;
@@ -475,7 +474,7 @@ export class InstancesView {
   }
 
   openRemoteDesktop(server) {
-    openWebRDPModal(server, { onVaultLocked: () => this.promptVaultUnlock() });
+    openLunaConnModal(server, { onVaultLocked: () => this.promptVaultUnlock() });
   }
   async promptVaultUnlock() {
     return openVaultModal(async (master) => {
@@ -589,13 +588,6 @@ export class InstancesView {
     });
     const ignoreCertInput = el("input", { type: "checkbox", class: "form-check-input" });
     ignoreCertInput.checked = s?.rdp_ignore_cert !== false;
-    const connectorInput = el("input", {
-      class: "form-control form-control-sm",
-      value: "WebRDP",
-      title: "本面板只提供 WebRDP 连接器（服务端 RDP 客户端直连）",
-      disabled: "",
-    });
-
     const credentialFields = el("div", { class: "row g-2" },
       formField("RDP 用户名", rdpUserInput, "col-12 col-md-4"),
       formField("域（可选）", rdpDomainInput, "col-12 col-md-4"),
@@ -642,7 +634,6 @@ export class InstancesView {
       el("div", { class: "row g-2" },
         formField("名称 *", nameInput, "col-12 col-md-6"),
         formField("类型", kindSel, "col-6 col-md-3"),
-        formField("连接器", connectorInput, "col-6 col-md-3"),
         formField("主机/IP", hostInput, "col-12 col-md-5"),
         formField("端口", portInput, "col-4 col-md-2"),
         formField("规格", specField.el, "col-6 col-md-3"),
@@ -660,7 +651,7 @@ export class InstancesView {
           userPicker.el),
       ),
       el("div", { class: "form-text mt-2" },
-        "真实实例由面板服务端的 WebRDP 连接器直连目标 3389；密码只在凭据库解锁时加密保存，编辑时留空表示沿用已保存的密码。演示实例（类型 mock）使用内置演示桌面，无需主机与凭据。"),
+        "远程会话统一由面板内置的 LunaConn 建立：真实实例直连目标 3389，演示实例（类型 mock）使用内置桌面。密码只在凭据库解锁时加密保存，编辑时留空表示沿用已保存的密码。"),
     );
 
     nameInput.focus();
@@ -683,7 +674,7 @@ export class InstancesView {
 
         if (!name) throw new Error("实例名称必填");
         if (!isDemo && !host && !publicIp) {
-          throw new Error("真实实例需要填写主机/IP 地址（WebRDP 直连目标）");
+          throw new Error("真实实例需要填写主机/IP 地址（LunaConn 直连目标）");
         }
         if (!isDemo && (port < 1 || port > 65535)) {
           throw new Error("RDP 端口需在 1–65535 之间");
@@ -704,7 +695,6 @@ export class InstancesView {
           port,
           kind,
           group: groupInput.value.trim(),
-          connector: CONNECTORS[0],
           instance_type: specField.input.value.trim() || DEFAULT_SPEC,
           zone: zoneField.input.value.trim(),
           public_ip: publicIp,

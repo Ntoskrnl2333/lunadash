@@ -1,7 +1,7 @@
-// WebRDP browser viewer: full-screen canvas fed by binary delta frames.
+// LunaConn browser viewer: full-screen canvas fed by binary delta frames.
 //
-// Wire contract lives in docs/webrdp.md. Summary:
-//   endpoint      GET /ws/servers/{id}/webrdp (cookie auth, same origin)
+// Wire contract lives in docs/lunaconn.md. Summary:
+//   endpoint      GET /ws/servers/{id}/lunaconn (cookie auth, same origin)
 //   server->client {type:"status"|"ready"|"stats"|"error"|"exit"|"pong"|"clipboard"} JSON
 //                  binary: uint8 version=1, uint8 fmt (1=JPEG, 2=PNG),
 //                          uint16 LE x/y/w/h, then encoded image bytes
@@ -85,7 +85,7 @@ export function parseFrameHeader(data) {
 
 function wsUrlFor(server) {
   const proto = window.location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${window.location.host}/ws/servers/${encodeURIComponent(server.id)}/webrdp`;
+  return `${proto}://${window.location.host}/ws/servers/${encodeURIComponent(server.id)}/lunaconn`;
 }
 
 function storedQuality() {
@@ -108,13 +108,13 @@ function exitReasonLabel(reason) {
 }
 
 /**
- * Open a full-screen WebRDP viewer for one server row.
+ * Open a full-screen LunaConn viewer for one server row.
  *
  * @param {object} server  row from GET /api/servers
  * @param {{onVaultLocked?: () => (void|Promise<void>)}} opts
  * @returns {{modal: object, close: () => void, reconnect: () => void, element: HTMLElement}|null}
  */
-export function openWebRDPModal(server, opts = {}) {
+export function openLunaConnModal(server, opts = {}) {
   const root = document.getElementById("modal-root");
   if (!root || !server) return null;
 
@@ -355,7 +355,7 @@ export function openWebRDPModal(server, opts = {}) {
             try {
               action.onClick?.();
             } catch (err) {
-              console.error("[webrdp] 覆盖层操作失败", err);
+              console.error("[lunaconn] 覆盖层操作失败", err);
             }
           },
         }, action.label));
@@ -368,7 +368,7 @@ export function openWebRDPModal(server, opts = {}) {
   }
 
   function showLoading(message) {
-    showOverlay({ title: "正在连接远程桌面", message: message || "正在建立 WebRDP 会话…", spinner: true });
+    showOverlay({ title: "正在连接远程桌面", message: message || "正在建立 LunaConn 会话…", spinner: true });
   }
 
   function closeAction() {
@@ -390,7 +390,7 @@ export function openWebRDPModal(server, opts = {}) {
             reconnectNow();
           }
         })
-        .catch((err) => console.error("[webrdp] 解锁凭据库失败", err));
+        .catch((err) => console.error("[lunaconn] 解锁凭据库失败", err));
     };
     if (auto) unlock();
     return { label: "解锁凭据库", kind: "primary", onClick: unlock };
@@ -475,7 +475,7 @@ export function openWebRDPModal(server, opts = {}) {
       }
     } catch (err) {
       state.decodeErrors += 1;
-      if (state.decodeErrors === 1) console.warn("[webrdp] 画面帧解码失败", err);
+      if (state.decodeErrors === 1) console.warn("[lunaconn] 画面帧解码失败", err);
       if (state.decodeErrors === 5) requestFullFrame("画面解码异常，正在请求整屏刷新…");
     } finally {
       if (source && typeof source.close === "function") source.close();
@@ -618,7 +618,7 @@ export function openWebRDPModal(server, opts = {}) {
     state.generation += 1;
     const generation = state.generation;
     resetSessionState();
-    showLoading("正在建立 WebRDP 会话…");
+    showLoading("正在建立 LunaConn 会话…");
     setStatus("正在连接…", "pending");
     setConnectBusy(true);
     textbarEl.classList.add("d-none");
@@ -630,7 +630,7 @@ export function openWebRDPModal(server, opts = {}) {
       setConnectBusy(false);
       setStatus("无法建立连接", "off");
       showOverlay({
-        title: "无法建立 WebRDP 连接",
+        title: "无法建立 LunaConn 连接",
         message: err && err.message ? err.message : String(err),
         icon: "bi-plug",
         actions: [reconnectAction(), closeAction()],
@@ -698,7 +698,7 @@ export function openWebRDPModal(server, opts = {}) {
     if (!parsed.ok) {
       state.protocolErrors += 1;
       if (state.protocolErrors <= 3) {
-        console.warn(`[webrdp] 丢弃异常帧（${parsed.reason}）`);
+        console.warn(`[lunaconn] 丢弃异常帧（${parsed.reason}）`);
       }
       return;
     }
@@ -830,16 +830,6 @@ export function openWebRDPModal(server, opts = {}) {
       });
       return;
     }
-    if (code === 4422) {
-      setStatus("连接器不支持", "off");
-      showOverlay({
-        title: "连接器不支持",
-        message: "该实例的连接器不是 WebRDP，请编辑实例并保存为 WebRDP 后重试。",
-        icon: "bi-shuffle",
-        actions: [closeAction()],
-      });
-      return;
-    }
     if (code === 4423) {
       setStatus("凭据库已锁定", "off");
       const unlock = unlockVaultAction(true);
@@ -875,7 +865,7 @@ export function openWebRDPModal(server, opts = {}) {
       setStatus("请求参数错误", "off");
       showOverlay({
         title: "请求参数错误",
-        message: "WebRDP 请求格式不正确，请重试或联系管理员。",
+        message: "LunaConn 请求格式不正确，请重试或联系管理员。",
         icon: "bi-exclamation-circle",
         actions: [reconnectAction(), closeAction()],
       });
@@ -885,7 +875,7 @@ export function openWebRDPModal(server, opts = {}) {
     const detail = code ? `（代码 ${code}${reason ? `：${reason}` : ""}）` : "";
     setStatus("连接已断开", "off");
     showOverlay({
-      title: "WebRDP 连接已断开",
+      title: "LunaConn 连接已断开",
       message: `与面板的远程桌面连接已断开${detail}，可以尝试重连。`,
       icon: "bi-plug",
       actions: [reconnectAction(), closeAction()],
@@ -1081,7 +1071,7 @@ export function openWebRDPModal(server, opts = {}) {
         showToast("当前浏览器不支持全屏", "warning");
       }
     } catch (err) {
-      console.warn("[webrdp] 切换全屏失败", err);
+      console.warn("[lunaconn] 切换全屏失败", err);
       showToast("切换全屏失败", "warning");
     }
   }

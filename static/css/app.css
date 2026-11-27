@@ -119,7 +119,7 @@ body {
 }
 .health-ok { color: var(--bs-success); font-size: 0.8rem; font-weight: 600; }
 
-/* ---- WebRDP viewer (full-screen dark) ---- */
+/* ---- LunaConn viewer (full-screen dark) ---- */
 .rdp-modal {
   color-scheme: dark;
 }

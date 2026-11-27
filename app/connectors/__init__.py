@@ -1,64 +1,35 @@
-"""Dedicated connector registry.
+"""LunaConn: the panel's single, built-in remote-desktop session.
 
-lunadash v2 supports exactly one connector: WebRDP. There is deliberately no
-SSH/WinRM/Docker/TCP fallback. Adding a protocol means adding a purpose-built
-connector module and registering it here.
+There is no connector registry or connector selection any more. A server either
+opens a real RDP session through :mod:`app.connectors.lunaconn` or, for
+``kind=mock`` rows, the built-in LunaConn demo session.
 """
 from __future__ import annotations
 
-from typing import Any
-
-from .base import (
-    Connector,
-    ConnectorError,
-    ConnectorTest,
+from .lunaconn import (
+    clamp_dimensions,
+    format_rdp_error,
+    open_session,
+    options_for_server,
+    test_connection,
+)
+from .types import (
     Frame,
-    Session,
+    LunaConnError,
+    LunaConnSession,
+    LunaConnTest,
     SessionOptions,
 )
-from .webrdp import WebRDPConnector
-
-DEFAULT_CONNECTOR = "webrdp"
-
-CONNECTORS: dict[str, Connector] = {
-    "webrdp": WebRDPConnector(),
-}
-
-
-def get_connector(name: str | None = None) -> Connector:
-    """Return a registered connector, or raise for old/unknown protocol names."""
-    key = (name or DEFAULT_CONNECTOR).strip().lower()
-    connector = CONNECTORS.get(key)
-    if connector is None:
-        raise ConnectorError(f"不支持的连接器：{key}（仅支持 webrdp）")
-    return connector
-
-
-def connector_for(server: Any) -> Connector:
-    return get_connector(getattr(server, "connector", DEFAULT_CONNECTOR))
-
-
-async def open_session(server: Any, options: SessionOptions | None = None) -> Session:
-    from .webrdp import options_for_server
-
-    return await connector_for(server).open(server, options or options_for_server(server))
-
-
-async def test_connection(server: Any) -> ConnectorTest:
-    return await connector_for(server).test(server)
-
 
 __all__ = [
-    "CONNECTORS",
-    "DEFAULT_CONNECTOR",
-    "Connector",
-    "ConnectorError",
-    "ConnectorTest",
     "Frame",
-    "Session",
+    "LunaConnError",
+    "LunaConnSession",
+    "LunaConnTest",
     "SessionOptions",
-    "get_connector",
-    "connector_for",
+    "clamp_dimensions",
+    "format_rdp_error",
     "open_session",
+    "options_for_server",
     "test_connection",
 ]

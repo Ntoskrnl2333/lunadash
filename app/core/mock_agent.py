@@ -1,7 +1,7 @@
 """Built-in demo agent: synthesizes believable metrics for demo servers.
 
 Runs as a daemon thread while the app is up. Every tick it loads enabled
-``kind=mock`` (WebRDP demo) servers from the DB and pushes CPU/mem/disk/net
+``kind=mock`` (LunaConn demo) servers from the DB and pushes CPU/mem/disk/net
 samples into the metric store, keeping them "online". Produces dynamic, noisy,
 occasionally spiky series so the whole dashboard can be demoed with zero real
 infrastructure.
@@ -90,7 +90,7 @@ class MockAgent(threading.Thread):
                     srv.sysinfo = json.dumps(
                         {
                             "hostname": f"demo-{srv.name}",
-                            "os": "Windows (WebRDP demo)",
+                            "os": "Windows (LunaConn demo)",
                             "arch": "x86_64",
                             "kernel": "10.0.26100-demo",
                             "cpu_cores": rng.choice([2, 4, 8, 16]),

@@ -24,7 +24,7 @@ def setup_status(db: Session = Depends(get_db)) -> SetupStatus:
 
 
 def _seed_demo_servers(db: Session) -> None:
-    """Create a few WebRDP demo instances so the panel works with zero infra."""
+    """Create a few LunaConn demo instances so the panel works with zero infra."""
     specs = [
         ("web-01", "prod", "192.168.10.11", "2 vCPU / 4 GB", "可用区 A"),
         ("db-01", "prod", "192.168.10.12", "8 vCPU / 16 GB", "可用区 B"),
@@ -38,7 +38,6 @@ def _seed_demo_servers(db: Session) -> None:
                 port=3389,
                 kind="mock",
                 group=group,
-                connector="webrdp",  # built-in WebRDP demo desktop
                 instance_type=itype,
                 zone=zone,
                 public_ip=host,

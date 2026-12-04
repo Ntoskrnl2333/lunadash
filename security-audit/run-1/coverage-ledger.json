@@ -1,0 +1,1009 @@
+[
+  {
+    "coverage_id": "app%2Fapi%2Fauth.py%23POST%20%2Fapi%2Fauth%2Flogin::app%2Fdeps.py%23get_current_user::app%2Fapi::ATTACK-CLASSES.md%23Cryptography%20and%20secrets",
+    "canonical_refs": {
+      "surface": "app/api/auth.py#POST /api/auth/login",
+      "boundary": "app/deps.py#get_current_user",
+      "subsystem": "app/api",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "app/api/auth.py#POST /api/auth/login",
+    "boundary": "app/deps.py#get_current_user",
+    "subsystem": "app/api",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": [
+      "app/api/auth.py",
+      "app/security.py",
+      "app/deps.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/api/auth.py",
+      "app/api/users.py",
+      "app/security.py",
+      "app/main.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/api/auth.py",
+          "app/api/users.py",
+          "app/security.py"
+        ],
+        "invariant": "Session issuance must be throttled and tokens revocable",
+        "method": "source",
+        "result": "No rate limit; password reset and logout do not invalidate tokens",
+        "artifact": null
+      },
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/api/auth.py",
+          "app/main.py"
+        ],
+        "invariant": "Cookie must be transport-scoped when the panel is served over HTTP",
+        "method": "source",
+        "result": "HttpOnly and SameSite=Lax set, Secure omitted",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "web/jwt-no-revocation",
+      "web/login-no-throttle",
+      "web/session-cookie-no-secure"
+    ],
+    "unresolved": [
+      "TLS termination and password strength are deployment facts"
+    ],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Fapi%2Fsetup.py%23GET%20%2Fapi%2Fsetup%2Fstatus::app%2Fapi%2Fsetup.py%23setup_status::app%2Fapi::ATTACK-CLASSES.md%23Feature%20abuse%20and%20data%20leakage",
+    "canonical_refs": {
+      "surface": "app/api/setup.py#GET /api/setup/status",
+      "boundary": "app/api/setup.py#setup_status",
+      "subsystem": "app/api",
+      "attack_class": "ATTACK-CLASSES.md#Feature abuse and data leakage"
+    },
+    "surface": "app/api/setup.py#GET /api/setup/status",
+    "boundary": "app/api/setup.py#setup_status",
+    "subsystem": "app/api",
+    "attack_class": "Feature abuse and data leakage",
+    "starting_paths": [
+      "app/api/setup.py",
+      "app/main.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Feature abuse and data leakage",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/api/setup.py",
+      "app/main.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/api/setup.py",
+          "app/main.py"
+        ],
+        "invariant": "Security state should not be anonymous after setup",
+        "method": "source",
+        "result": "admin_created/vault_initialized/vault_unlocked returned without authentication",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "web/unauth-state-disclosure",
+      "web/openapi-docs-unauth"
+    ],
+    "unresolved": [],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Fapi%2Fsetup.py%23POST%20%2Fapi%2Fsetup%2Finit::app%2Fapi%2Fsetup.py%23setup_init::app%2Fapi::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "app/api/setup.py#POST /api/setup/init",
+      "boundary": "app/api/setup.py#setup_init",
+      "subsystem": "app/api",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "app/api/setup.py#POST /api/setup/init",
+    "boundary": "app/api/setup.py#setup_init",
+    "subsystem": "app/api",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "app/api/setup.py",
+      "installer/server.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/api/setup.py",
+      "installer/server.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/api/setup.py",
+          "installer/server.py"
+        ],
+        "invariant": "First-run bootstrap must be bound to the operator, not to any caller",
+        "method": "source",
+        "result": "Guard is only 'no admin row exists'; check-then-act window plus deliberate installer deferral",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "web/setup-init-first-run-takeover"
+    ],
+    "unresolved": [
+      "Exposure window before first setup is a deployment fact"
+    ],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Fapi%2Fsetup.py%23POST%20%2Fapi%2Fvault%2Flock::app%2Fapi%2Fsetup.py%23vault_lock::app%2Fapi::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "app/api/setup.py#POST /api/vault/lock",
+      "boundary": "app/api/setup.py#vault_lock",
+      "subsystem": "app/api",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "app/api/setup.py#POST /api/vault/lock",
+    "boundary": "app/api/setup.py#vault_lock",
+    "subsystem": "app/api",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "app/api/setup.py",
+      "app/lchp/runtime.py",
+      "app/security.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/api/setup.py",
+      "app/lchp/runtime.py",
+      "app/security.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/api/setup.py",
+          "app/lchp/runtime.py",
+          "app/security.py"
+        ],
+        "invariant": "Vault lock is a process-global teardown and must require an authenticated principal",
+        "method": "source",
+        "result": "No dependency on the route; anonymous call reaches disconnect_all() and vault.lock()",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "web/vault-lock-unauth"
+    ],
+    "unresolved": [],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Fapi%2Fsetup.py%23POST%20%2Fapi%2Fvault%2Funlock::app%2Fsecurity.py%23Vault.unlock::app%2Fapi::ATTACK-CLASSES.md%23Cryptography%20and%20secrets",
+    "canonical_refs": {
+      "surface": "app/api/setup.py#POST /api/vault/unlock",
+      "boundary": "app/security.py#Vault.unlock",
+      "subsystem": "app/api",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "app/api/setup.py#POST /api/vault/unlock",
+    "boundary": "app/security.py#Vault.unlock",
+    "subsystem": "app/api",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": [
+      "app/api/setup.py",
+      "app/security.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/api/setup.py",
+      "app/security.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/api/setup.py",
+          "app/security.py"
+        ],
+        "invariant": "Master-password verification must be throttled and restricted to operators",
+        "method": "source",
+        "result": "Anonymous endpoint with no rate limit; scrypt n=2^15 runs per attempt",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "web/vault-unlock-unauth"
+    ],
+    "unresolved": [
+      "Deployed master-password entropy and panel reachability are not in source"
+    ],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Fapi%2Fusers.py%23PATCH%20%2Fapi%2Fusers%2F%7Buser_id%7D::app%2Fapi%2Fusers.py%23update_user::app%2Fapi::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "app/api/users.py#PATCH /api/users/{user_id}",
+      "boundary": "app/api/users.py#update_user",
+      "subsystem": "app/api",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "app/api/users.py#PATCH /api/users/{user_id}",
+    "boundary": "app/api/users.py#update_user",
+    "subsystem": "app/api",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "app/api/users.py",
+      "app/deps.py",
+      "app/api/servers.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/api/users.py",
+      "app/api/servers.py",
+      "app/api/peers.py",
+      "app/deps.py",
+      "app/api/files.py",
+      "app/api/metrics.py",
+      "app/api/lunaconn.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/api/users.py",
+          "app/api/servers.py",
+          "app/api/peers.py"
+        ],
+        "invariant": "Admin-only routes must not be reachable by operators",
+        "method": "source",
+        "result": "require_admin present on users/servers/peers routers; DB role used",
+        "artifact": null
+      },
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/deps.py",
+          "app/api/files.py",
+          "app/api/metrics.py",
+          "app/api/lunaconn.py"
+        ],
+        "invariant": "Server grants must bound every server-scoped route",
+        "method": "source",
+        "result": "can_access_server enforced via get_server_or_403 on files/dashboard/metrics/websockets",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Fdeps.py%23get_current_user::app%2Fsecurity.py%23decode_token::app%2Fapi::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "app/deps.py#get_current_user",
+      "boundary": "app/security.py#decode_token",
+      "subsystem": "app/api",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "app/deps.py#get_current_user",
+    "boundary": "app/security.py#decode_token",
+    "subsystem": "app/api",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "app/security.py",
+      "app/deps.py",
+      "app/config.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/config.py",
+      "app/security.py",
+      "installer/server.py",
+      "app/deps.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/config.py",
+          "app/security.py",
+          "installer/server.py"
+        ],
+        "invariant": "Token signature must use a deployment-unique key",
+        "method": "source",
+        "result": "Fallback key is a public literal; installer deployments override it",
+        "artifact": null
+      },
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/security.py"
+        ],
+        "invariant": "Header algorithm must not be trusted",
+        "method": "source",
+        "result": "Header ignored; HMAC-SHA256 always recomputed",
+        "artifact": null
+      },
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/deps.py"
+        ],
+        "invariant": "Role must come from the database, not the claim",
+        "method": "source",
+        "result": "require_admin reads User.role",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "web/jwt-default-secret"
+    ],
+    "unresolved": [
+      "Whether LUNADASH_JWT_SECRET is set on the deployment"
+    ],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Flchp%2Fservices.py%23FileService._resolve::app%2Flchp%2Fservices.py%23_resolve::app%2Flchp::ATTACK-CLASSES.md%23Resource%20and%20file%20handling",
+    "canonical_refs": {
+      "surface": "app/lchp/services.py#FileService._resolve",
+      "boundary": "app/lchp/services.py#_resolve",
+      "subsystem": "app/lchp",
+      "attack_class": "ATTACK-CLASSES.md#Resource and file handling"
+    },
+    "surface": "app/lchp/services.py#FileService._resolve",
+    "boundary": "app/lchp/services.py#_resolve",
+    "subsystem": "app/lchp",
+    "attack_class": "Resource and file handling",
+    "starting_paths": [
+      "app/lchp/services.py",
+      "app/api/files.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Resource and file handling",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "covered",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/lchp/services.py",
+      "app/api/files.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/lchp/services.py",
+          "app/api/files.py"
+        ],
+        "invariant": "File operations must stay inside configured roots",
+        "method": "source",
+        "result": "resolve() + relative_to(root) rejects traversal, absolute, drive, UNC and symlink escapes",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [],
+    "unresolved": [],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Flchp%2Fservices.py%23proxy_service::app%2Flchp%2Fsession.py%23_handle_open::app%2Flchp::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "app/lchp/services.py#proxy_service",
+      "boundary": "app/lchp/session.py#_handle_open",
+      "subsystem": "app/lchp",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "app/lchp/services.py#proxy_service",
+    "boundary": "app/lchp/session.py#_handle_open",
+    "subsystem": "app/lchp",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "app/lchp/services.py",
+      "app/lchp/session.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/lchp/services.py",
+      "app/lchp/session.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/lchp/services.py",
+          "app/lchp/session.py"
+        ],
+        "invariant": "Service grant must pin the destination endpoint",
+        "method": "source",
+        "result": "metadata['port'] overrides the configured port with no allowlist",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "lchp/proxy-metadata-port-pivot"
+    ],
+    "unresolved": [],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Flchp%2Fsession.py%23_handle_open::app%2Flchp%2Fsession.py%23PeerConnection.handshake::app%2Flchp::ATTACK-CLASSES.md%23Access%20control",
+    "canonical_refs": {
+      "surface": "app/lchp/session.py#_handle_open",
+      "boundary": "app/lchp/session.py#PeerConnection.handshake",
+      "subsystem": "app/lchp",
+      "attack_class": "ATTACK-CLASSES.md#Access control"
+    },
+    "surface": "app/lchp/session.py#_handle_open",
+    "boundary": "app/lchp/session.py#PeerConnection.handshake",
+    "subsystem": "app/lchp",
+    "attack_class": "Access control",
+    "starting_paths": [
+      "app/lchp/session.py",
+      "app/lchp/crypto.py",
+      "app/schemas.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Access control",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/lchp/session.py",
+      "app/lchp/crypto.py",
+      "app/schemas.py",
+      "agents/lunaconn_agent.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/lchp/session.py"
+        ],
+        "invariant": "Advertised stream limit must be enforced",
+        "method": "source",
+        "result": "stream_limit 256 never compared; OPEN always accepted",
+        "artifact": null
+      },
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/lchp/session.py",
+          "app/lchp/crypto.py"
+        ],
+        "invariant": "Session keys must not be derivable from the long-term PSK alone",
+        "method": "source",
+        "result": "HKDF(psk, transcript) with no ephemeral input",
+        "artifact": null
+      },
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/schemas.py",
+          "app/lchp/crypto.py",
+          "app/lchp/session.py",
+          "agents/lunaconn_agent.py"
+        ],
+        "invariant": "PSK policy must resist offline guessing",
+        "method": "source",
+        "result": "8-byte minimum; one HMAC per guess; AUTH sent before verifying the peer",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "lchp/stream-limit-unenforced",
+      "lchp/no-forward-secrecy",
+      "lchp/psk-offline-guess"
+    ],
+    "unresolved": [
+      "Deployed PSK entropy and capture position are deployment facts"
+    ],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Flchp%2Fsupervisor.py%23reload_peers::app%2Flchp%2Fsupervisor.py%23upsert_peer::app%2Flchp::ATTACK-CLASSES.md%23Business%20logic",
+    "canonical_refs": {
+      "surface": "app/lchp/supervisor.py#reload_peers",
+      "boundary": "app/lchp/supervisor.py#upsert_peer",
+      "subsystem": "app/lchp",
+      "attack_class": "ATTACK-CLASSES.md#Business logic"
+    },
+    "surface": "app/lchp/supervisor.py#reload_peers",
+    "boundary": "app/lchp/supervisor.py#upsert_peer",
+    "subsystem": "app/lchp",
+    "attack_class": "Business logic",
+    "starting_paths": [
+      "app/lchp/supervisor.py",
+      "app/lchp/runtime.py",
+      "app/api/peers.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Business logic",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/lchp/supervisor.py",
+      "app/lchp/runtime.py",
+      "app/lchp/session.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/lchp/supervisor.py",
+          "app/lchp/runtime.py",
+          "app/lchp/session.py"
+        ],
+        "invariant": "An ACL change must apply to live connections",
+        "method": "source",
+        "result": "Upsert replaces the registry object; the connection keeps the old PeerConfig",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "lchp/service-acl-stale-after-edit"
+    ],
+    "unresolved": [],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Flchp%2Ftcp.py%23listen_tcp::app%2Flchp%2Fsupervisor.py%23_accept::app%2Flchp::ATTACK-CLASSES.md%23Wildcard",
+    "canonical_refs": {
+      "surface": "app/lchp/tcp.py#listen_tcp",
+      "boundary": "app/lchp/supervisor.py#_accept",
+      "subsystem": "app/lchp",
+      "attack_class": "ATTACK-CLASSES.md#Wildcard"
+    },
+    "surface": "app/lchp/tcp.py#listen_tcp",
+    "boundary": "app/lchp/supervisor.py#_accept",
+    "subsystem": "app/lchp",
+    "attack_class": "Wildcard",
+    "starting_paths": [
+      "app/lchp/tcp.py",
+      "app/lchp/supervisor.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Wildcard",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/lchp/tcp.py",
+      "app/lchp/supervisor.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/lchp/tcp.py",
+          "app/lchp/supervisor.py"
+        ],
+        "invariant": "Inbound TCP admission must be bounded before authentication",
+        "method": "source",
+        "result": "Per-connection reader task plus 8 s handshake slot; inbox queue unbounded",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "lchp/tcp-preauth-accept-exhaustion"
+    ],
+    "unresolved": [
+      "Process fd limit and network exposure are deployment facts"
+    ],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Flchp%2Fudp.py%23datagram_received::app%2Flchp%2Fsupervisor.py%23_accept::app%2Flchp::ATTACK-CLASSES.md%23Wildcard",
+    "canonical_refs": {
+      "surface": "app/lchp/udp.py#datagram_received",
+      "boundary": "app/lchp/supervisor.py#_accept",
+      "subsystem": "app/lchp",
+      "attack_class": "ATTACK-CLASSES.md#Wildcard"
+    },
+    "surface": "app/lchp/udp.py#datagram_received",
+    "boundary": "app/lchp/supervisor.py#_accept",
+    "subsystem": "app/lchp",
+    "attack_class": "Wildcard",
+    "starting_paths": [
+      "app/lchp/udp.py",
+      "app/lchp/supervisor.py",
+      "app/lchp/session.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Wildcard",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/lchp/udp.py",
+      "app/lchp/supervisor.py",
+      "app/lchp/protocol.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/lchp/udp.py",
+          "app/lchp/supervisor.py"
+        ],
+        "invariant": "Unauthenticated UDP input must not allocate unbounded links or tasks",
+        "method": "source",
+        "result": "Any datagram with a new conn_id creates a link, a ticker task and an 8 s handshake",
+        "artifact": null
+      },
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/lchp/udp.py",
+          "app/lchp/protocol.py"
+        ],
+        "invariant": "UDP packets must be bound to the peer address",
+        "method": "source",
+        "result": "conn_id-only routing; F_RST closes links from any source",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "lchp/udp-preauth-link-amplification",
+      "lchp/udp-unbound-addr-rst"
+    ],
+    "unresolved": [
+      "On-path attacker position and L2 segment are deployment facts"
+    ],
+    "hardening": []
+  },
+  {
+    "coverage_id": "app%2Fsecurity.py%23Vault.init::app%2Fsecurity.py%23Vault.init::app%2Fsecurity::ATTACK-CLASSES.md%23Cryptography%20and%20secrets",
+    "canonical_refs": {
+      "surface": "app/security.py#Vault.init",
+      "boundary": "app/security.py#Vault.init",
+      "subsystem": "app/security",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "app/security.py#Vault.init",
+    "boundary": "app/security.py#Vault.init",
+    "subsystem": "app/security",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": [
+      "app/security.py",
+      "app/config.py",
+      "app/db.py",
+      "installer/server.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "app/security.py",
+      "app/config.py",
+      "app/db.py",
+      "installer/server.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "app/security.py",
+          "app/config.py",
+          "app/db.py",
+          "installer/server.py"
+        ],
+        "invariant": "Vault salt/verifier and credential DB must be owner-only",
+        "method": "source",
+        "result": "vault.json and sqlite file created with default umask; installer only chmods its own files",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "web/vault-files-world-readable"
+    ],
+    "unresolved": [
+      "Host umask/ACL decides the effective mode"
+    ],
+    "hardening": []
+  },
+  {
+    "coverage_id": "installer%2Fserver.py%23_resolve_jwt::installer%2Fcore.py%23write_text::installer::ATTACK-CLASSES.md%23Cryptography%20and%20secrets",
+    "canonical_refs": {
+      "surface": "installer/server.py#_resolve_jwt",
+      "boundary": "installer/core.py#write_text",
+      "subsystem": "installer",
+      "attack_class": "ATTACK-CLASSES.md#Cryptography and secrets"
+    },
+    "surface": "installer/server.py#_resolve_jwt",
+    "boundary": "installer/core.py#write_text",
+    "subsystem": "installer",
+    "attack_class": "Cryptography and secrets",
+    "starting_paths": [
+      "installer/server.py",
+      "installer/core.py",
+      "installer/client.py",
+      "installer/service_assets.py"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Cryptography and secrets",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "installer/server.py",
+      "installer/core.py",
+      "installer/client.py",
+      "installer/service_assets.py"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "installer/server.py",
+          "installer/core.py",
+          "installer/client.py"
+        ],
+        "invariant": "Installer-generated secrets must be random and stored owner-only",
+        "method": "source",
+        "result": "48-byte random JWT secret; POSIX mode 0600 for .env and agent YAML; master password not persisted by default",
+        "artifact": null
+      },
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "installer/core.py",
+          "installer/client.py"
+        ],
+        "invariant": "The same secret protection must hold on Windows",
+        "method": "source",
+        "result": "mode is applied only when os.name != 'nt', so .env and PSK files inherit directory ACLs on Windows",
+        "artifact": null
+      },
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "installer/service_assets.py"
+        ],
+        "invariant": "Generated service assets must not inject operator paths into a shell",
+        "method": "source",
+        "result": "Renderers quote per argument (_systemd_quote, shlex.quote, _ps_quote); no injection found",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "installer/windows-secret-permissions"
+    ],
+    "unresolved": [
+      "Effective Windows ACL on the install directory"
+    ],
+    "hardening": []
+  },
+  {
+    "coverage_id": "static%2Fjs%2Fviews%2Fdashboard.js%23buildCard::static%2Fjs%2Fcommon.js%23el::static%2Fjs::ATTACK-CLASSES.md%23Injection",
+    "canonical_refs": {
+      "surface": "static/js/views/dashboard.js#buildCard",
+      "boundary": "static/js/common.js#el",
+      "subsystem": "static/js",
+      "attack_class": "ATTACK-CLASSES.md#Injection"
+    },
+    "surface": "static/js/views/dashboard.js#buildCard",
+    "boundary": "static/js/common.js#el",
+    "subsystem": "static/js",
+    "attack_class": "Injection",
+    "starting_paths": [
+      "static/js/ui.js",
+      "static/js/views/instances.js",
+      "static/js/views/users.js"
+    ],
+    "ordinary_attack_class_block": "ATTACK-CLASSES.md#Injection",
+    "selected_companion_blocks": [
+      "WEB-PROTOCOL-AND-AUTH.md#Core discipline",
+      "PROTOCOLS-RPC-AND-MESSAGING.md#Core discipline",
+      "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md#Core discipline",
+      "CLIENT-SIDE.md#Core discipline",
+      "CLOUD-AND-DEPLOYMENT.md#Core discipline"
+    ],
+    "excluded_blocks": [],
+    "prior_status": "none",
+    "attempts": [],
+    "wave": 1,
+    "status": "candidate",
+    "agent_id": "hunt-lead",
+    "reviewed_paths": [
+      "static/js/ui.js",
+      "static/js/views/instances.js",
+      "static/js/views/users.js"
+    ],
+    "local_checks": [
+      {
+        "agent_id": "hunt-lead",
+        "reviewed_paths": [
+          "static/js/ui.js",
+          "static/js/views/instances.js",
+          "static/js/views/users.js"
+        ],
+        "invariant": "Stored names must render as text wherever the UI builds HTML",
+        "method": "source",
+        "result": "openModal interpolates title into innerHTML; instances.js:497 and users.js:137 pass unescaped admin-controlled names while sibling dialogs escape them",
+        "artifact": null
+      }
+    ],
+    "result_fingerprints": [
+      "web/dom-xss-modal-title"
+    ],
+    "unresolved": [],
+    "hardening": []
+  }
+]

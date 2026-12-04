@@ -1,0 +1,39 @@
+{
+  "run_id": "lunadash-run-1",
+  "repo": "lunadash",
+  "target": "C:\\Users\\35150\\source\\repos\\lunadash",
+  "source_ref": "branch security (created from develop @ 108d35b); worktree carries uncommitted v3.1/installer changes, audited as-is",
+  "profile": "standard",
+  "scope_paths": [
+    "app/",
+    "agents/",
+    "static/js/",
+    "static/index.html",
+    "installer/",
+    "install.py",
+    "app/envfile.py",
+    "scripts/start.sh",
+    "scripts/start.bat"
+  ],
+  "budget": null,
+  "execution_policy": "source-only; no target-controlled code executed (no OS-enforced sandbox available on this host)",
+  "companion_files": [
+    "WEB-PROTOCOL-AND-AUTH.md",
+    "PROTOCOLS-RPC-AND-MESSAGING.md",
+    "RESOURCE-EXHAUSTION-AND-AVAILABILITY.md",
+    "CLIENT-SIDE.md",
+    "CLOUD-AND-DEPLOYMENT.md"
+  ],
+  "prior_runs": [],
+  "shared_file_owners": {
+    "run-metadata.json": "parent",
+    "architecture.md": "parent",
+    "coverage-ledger.json": "parent",
+    "findings.json": "parent",
+    "REPORT.md": "parent",
+    "FINDINGS-DETAIL.md": "parent",
+    "NEEDS-VALIDATION.md": "parent"
+  },
+  "run_status": "complete",
+  "updated_at": "2026-12-04T02:05:00+08:00"
+}

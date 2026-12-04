@@ -1,0 +1,1605 @@
+[
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "installer/windows-secret-permissions",
+    "title": "Installer applies 0600 only on POSIX, so .env and agent PSK files keep inherited Windows ACLs",
+    "description": "core.write_text() applies the requested mode only when os.name != 'nt', so the 0o600 used for .env (which can hold LUNADASH_JWT_SECRET and, with auto-unlock, the plaintext vault master password) and for the agent lunaconn.yaml/installer JSON (which hold the LCHP PSK) is a no-op on Windows. The files inherit whatever ACL the install directory has. backup_file() has the same POSIX-only chmod.",
+    "claimed_root_cause": "Sensitive installer-written files rely on a POSIX-only chmod for confidentiality and have no Windows ACL equivalent.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "installer/core.py",
+        "line": 226,
+        "scope": "write_text",
+        "description": "The mode is applied only when os.name != 'nt'."
+      },
+      {
+        "kind": "propagation",
+        "file": "installer/server.py",
+        "line": 461,
+        "scope": "run",
+        "description": "The .env holding the JWT secret and optional master password is written with mode=0o600, which is ignored on Windows."
+      },
+      {
+        "kind": "sink",
+        "file": "installer/client.py",
+        "line": 677,
+        "scope": "run",
+        "description": "The agent config and sidecar holding the PSK are written with mode=0o600, likewise ignored on Windows."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "installer/server.py",
+        "line": 384,
+        "description": "LUNADASH_MASTER_PASSWORD is written into the managed env when auto-unlock is enabled."
+      },
+      {
+        "file": "installer/core.py",
+        "line": 264,
+        "description": "Backups of the same files also chmod only on POSIX."
+      }
+    ],
+    "blockers": [
+      "The effective Windows ACL depends on the install directory and how it was created (inherited from C:\\, Users\\Public, a zip extraction, or a user profile), which is not in source.",
+      "Whether auto-unlock is enabled (master password in .env) is an install-time choice."
+    ],
+    "validation_plan": {
+      "deployment": "On the target Windows host run `icacls <install-dir>\\.env <install-dir>\\lunaconn.yaml` and check whether any principal other than the service account and Administrators has read access."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "lchp/no-forward-secrecy",
+    "title": "LCHP session keys derive only from the long-term PSK, so a later PSK disclosure decrypts all recorded sessions",
+    "description": "HELLO and AUTH travel in cleartext and the two AES-256-GCM direction keys are HKDF-SHA256(PSK, salt=transcript), where the transcript is a hash of the two public HELLO payloads. There is no ephemeral Diffie-Hellman input and no rekey, so every session key is a deterministic function of the long-term PSK and public data. Anyone who records a session and later obtains the PSK (vault, backup, memory, or offline guessing) can recompute both keys and decrypt the recorded RDP frames, SSH bytes, file RPC and status feed.",
+    "root_cause": "The key schedule has no ephemeral secret input, so the long-term PSK is the sole source of confidentiality for all sessions.",
+    "intended_behavior": "A transport that claims encrypted sessions should derive per-session keys that cannot be recovered from the long-term secret alone, or at least document the absence of forward secrecy and rotate keys.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/lchp/session.py",
+        "line": 186,
+        "scope": "PeerConnection.handshake",
+        "description": "HELLO is sent in cleartext and carries only a random nonce."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/session.py",
+        "line": 206,
+        "scope": "PeerConnection.handshake",
+        "description": "The transcript is built from the two public HELLO payloads."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/session.py",
+        "line": 248,
+        "scope": "PeerConnection.handshake",
+        "description": "derive_keys(peer.psk, transcript) produces both direction keys."
+      },
+      {
+        "kind": "sink",
+        "file": "app/lchp/crypto.py",
+        "line": 65,
+        "scope": "derive_keys",
+        "description": "HKDF-SHA256 expands the PSK with the public transcript as salt; no ephemeral secret is mixed in."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/lchp/crypto.py",
+        "line": 69,
+        "description": "HKDF salt=transcript, info=b'LCHP1-KEYS', derive(psk) — only the PSK is secret."
+      },
+      {
+        "file": "app/lchp/crypto.py",
+        "line": 108,
+        "description": "FrameCipher uses the derived key with a direction byte and sequence number as nonce; no rekey path exists."
+      },
+      {
+        "file": "docs/lunaconn-hybrid-protocol.md",
+        "line": 1,
+        "description": "The protocol document presents the scheme as providing session encryption without documenting the absence of forward secrecy."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "network_routing",
+        "description": "The attacker must be able to record LCHP traffic (same segment, mirror/span, or a logging middlebox)."
+      },
+      {
+        "kind": "data_state",
+        "description": "The PSK must later become known to the attacker (vault compromise, backup, memory dump, or the weak-PSK guessing path)."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Passive recorder who later obtains the peer PSK.",
+      "payloads": [
+        "Captured LCHP handshake (both HELLO payloads plus AUTH) and subsequent DATA frames"
+      ],
+      "instructions": [
+        "Record a full handshake and any DATA frames.",
+        "Later, with the PSK: rebuild the transcript from the two HELLO JSON objects, run HKDF-SHA256(psk, salt=transcript, info=b'LCHP1-KEYS'), and split the 64 bytes into a_to_b/b_to_a.",
+        "Decrypt each DATA frame with AES-256-GCM using the direction byte and sequence number as nonce/AAD."
+      ],
+      "observed_result": "Not executed (source-only run). The derivation is fully deterministic in crypto.py:65 and session.py:248; no ephemeral material exists anywhere in the handshake."
+    },
+    "remediation": {
+      "strategy": "Add an ephemeral ECDH (X25519) exchange authenticated by the PSK-derived proof and mix its shared secret into the HKDF input, or document the limitation explicitly and shorten PSK lifetime with rotation.",
+      "code_changes": [
+        {
+          "file_name": "app/lchp/crypto.py",
+          "fixed_code": "def derive_keys(psk: bytes, transcript: bytes, ecdh_secret: bytes) -> SessionKeys:\n    material = HKDF(algorithm=hashes.SHA256(), length=64, salt=transcript, info=_KEY_LABEL).derive(ecdh_secret + psk)"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Requires passive capture plus later PSK compromise; neither is guaranteed."
+      },
+      "impact": {
+        "score": "high",
+        "reason": "Retroactive decryption of every recorded session, including RDP screens, SSH input and file contents."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "The key schedule is short and fully visible; no ephemeral input exists."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "lchp/proxy-metadata-port-pivot",
+    "title": "ssh/rdp proxy uses the peer-supplied metadata port, giving an authenticated peer any loopback TCP port",
+    "description": "build_default_services binds the ssh and rdp handlers to operator-configured host and port, but the handler replaces the configured port with whatever the remote peer puts in the OPEN frame metadata. _handle_open only checks that the service name is in peer.services; the metadata dict is forwarded unchanged. A peer granted 'rdp' can therefore connect to any TCP port on the agent's rdp_host (127.0.0.1 by default), enumerate loopback listeners from the connect/error behaviour, and speak arbitrary bytes to them.",
+    "root_cause": "Service authorization is per service name, while the actual destination port is taken from peer-controlled metadata and never compared with the configured value.",
+    "intended_behavior": "Granting 'rdp' must mean 'connect to the configured RDP endpoint', not 'connect anywhere on the configured host'.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/lchp/session.py",
+        "line": 419,
+        "scope": "PeerConnection._handle_open",
+        "description": "The OPEN frame supplies the service name, window and an arbitrary metadata object."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/session.py",
+        "line": 428,
+        "scope": "PeerConnection._handle_open",
+        "description": "Authorization checks only 'service in self.peer.services'."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/session.py",
+        "line": 437,
+        "scope": "PeerConnection._handle_open",
+        "description": "The peer-supplied metadata is passed to the handler unmodified."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/services.py",
+        "line": 227,
+        "scope": "proxy_service.handler",
+        "description": "target_port is taken from metadata.get('port'), replacing the operator's configured port."
+      },
+      {
+        "kind": "sink",
+        "file": "app/lchp/services.py",
+        "line": 231,
+        "scope": "proxy_service.handler",
+        "description": "asyncio.open_connection(host, target_port) connects to the peer-chosen port on the configured host."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/lchp/services.py",
+        "line": 461,
+        "description": "build_default_services registers ssh and rdp with the operator's configured ports, which are then overridden."
+      },
+      {
+        "file": "app/lchp/services.py",
+        "line": 226,
+        "description": "The handler body is the only place the port is selected."
+      },
+      {
+        "file": "agents/lunaconn_agent.py",
+        "line": 61,
+        "description": "The sample/default services list includes ssh and rdp, so the handlers are normally registered."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "The attacker must be an authenticated LCHP peer with a valid PSK and an entry that grants ssh or rdp on the agent."
+      },
+      {
+        "kind": "system_configuration",
+        "description": "Impact depends on which TCP services listen on the agent's loopback interface."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "An authenticated LunaConn peer that was granted only the rdp service.",
+      "payloads": [
+        "OPEN frame with service='rdp', metadata={'port': 6379} (or any other loopback port)"
+      ],
+      "instructions": [
+        "Complete the LCHP handshake with the agent as an allowed peer.",
+        "Send an OPEN frame for service 'rdp' with metadata {\"port\": 6379}.",
+        "Read and write the resulting stream; the agent has connected to 127.0.0.1:6379 rather than 127.0.0.1:3389."
+      ],
+      "observed_result": "Not executed (source-only run). services.py:227 unconditionally prefers metadata['port'] and services.py:231 connects to it; the only gate is the service-name allowlist."
+    },
+    "remediation": {
+      "strategy": "Bind each proxy service to its configured endpoint: ignore peer-supplied ports, or validate the requested port against an explicit allowlist before opening the connection.",
+      "code_changes": [
+        {
+          "file_name": "app/lchp/services.py",
+          "fixed_code": "def proxy_service(host: str, port: int, allowed_ports: set[int] | None = None):\n    allowed = {port} if allowed_ports is None else allowed_ports\n    async def handler(stream: Stream, metadata: dict[str, Any]) -> None:\n        target_port = int(metadata.get(\"port\") or port)\n        if target_port not in allowed:\n            raise StreamError(\"target port is not allowed for this service\")\n        ..."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "The attacker must already hold a peer PSK and be listed as a service consumer, which is a trusted role."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "It defeats the agent operator's configuration boundary and exposes loopback-only services to that peer."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "The unconditional port substitution is explicit in source."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "lchp/psk-offline-guess",
+    "title": "PSKs may be 8 bytes and are guessable offline at one HMAC per candidate from the cleartext AUTH proof",
+    "description": "The only peer credential is a PSK verified by a single HMAC-SHA256 over a transcript built from the two cleartext HELLO payloads. There is no PAKE, no KDF stretching, and the responder sends its own AUTH proof before verifying the peer's, so an attacker who knows a configured node_id gets a free HMAC oracle without capturing a real session. Both the panel schema and the agent accept any PSK of 8 bytes or more, and handshake attempts are unlimited.",
+    "claimed_root_cause": "Low minimum PSK entropy is accepted and verification has no work factor.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/schemas.py",
+        "line": 103,
+        "scope": "PeerCreate",
+        "description": "PSK minimum length is 8 characters."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/session.py",
+        "line": 206,
+        "scope": "PeerConnection.handshake",
+        "description": "The responder sends AUTH before checking the initiator's proof."
+      },
+      {
+        "kind": "sink",
+        "file": "app/lchp/crypto.py",
+        "line": 43,
+        "scope": "auth_proof",
+        "description": "One HMAC-SHA256 per guess, no iteration cost."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/schemas.py",
+        "line": 117,
+        "description": "PeerUpdate also allows psk min_length=8."
+      },
+      {
+        "file": "agents/lunaconn_agent.py",
+        "line": 48,
+        "description": "The agent rejects only PSKs shorter than 8 bytes."
+      },
+      {
+        "file": "installer/client.py",
+        "line": 437,
+        "description": "The installer offers a 32-byte random PSK, which makes guessing infeasible."
+      }
+    ],
+    "blockers": [
+      "The entropy of the deployed PSK is not in source: installer-generated PSKs are strong, but the API and agent both accept short operator-chosen values.",
+      "Exploitation also requires network reachability and knowledge/guess of a configured node_id."
+    ],
+    "validation_plan": {
+      "local": "In a sandbox, run one handshake with a fixture PSK, capture the AUTH proof and time a dictionary/brute-force against a short PSK.",
+      "deployment": "Ask the owner how PSKs were generated (installer vs hand-entered) and their length."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "lchp/service-acl-stale-after-edit",
+    "title": "Removing a service from a peer's ACL does not affect its already-connected session",
+    "description": "Peer reloads build a fresh PeerConfig and replace the registry entry, but a live PeerConnection keeps the PeerConfig object it was constructed with. reload_peers only closes connections whose peer became disabled, not those whose service list changed. _handle_open authorizes against the stale list, so a service the admin just removed stays usable for the lifetime of the connection.",
+    "root_cause": "The connection captures the peer configuration at handshake time and is never refreshed or closed when the configuration changes.",
+    "intended_behavior": "Applying a new service ACL must take effect on the live connection (or force a reconnect) so the panel's displayed policy matches enforced policy.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/api/peers.py",
+        "line": 112,
+        "scope": "update_peer",
+        "description": "An admin edits services and the handler calls runtime.reload_peers()."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/runtime.py",
+        "line": 200,
+        "scope": "LunaRuntime.reload_peers",
+        "description": "A new PeerConfig is built per row and upserted; connections are closed only when the peer is disabled."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/supervisor.py",
+        "line": 126,
+        "scope": "PeerSupervisor.upsert_peer",
+        "description": "The registry entry is replaced, but the live connection still points at the old object."
+      },
+      {
+        "kind": "sink",
+        "file": "app/lchp/session.py",
+        "line": 430,
+        "scope": "PeerConnection._handle_open",
+        "description": "Authorization reads self.peer.services from the object captured at handshake."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/lchp/session.py",
+        "line": 140,
+        "description": "PeerConnection stores self.peer = peer at construction and nothing re-binds it."
+      },
+      {
+        "file": "app/lchp/runtime.py",
+        "line": 236,
+        "description": "Only a disabled peer causes the live connection to be closed after a reload."
+      },
+      {
+        "file": "app/lchp/supervisor.py",
+        "line": 130,
+        "description": "upsert_peer copies runtime state fields but not the new service list into the live connection."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "system_configuration",
+        "description": "An admin must revoke a service while the peer is connected, and the peer must keep the connection alive."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "A connected peer whose file service was just revoked by the admin.",
+      "payloads": [
+        "OPEN frame with service='file' after the admin removed 'file' from the peer"
+      ],
+      "instructions": [
+        "Connect as a peer with services ['control','status','ssh','rdp','file'].",
+        "Have the admin remove 'file' and save the peer.",
+        "Send an OPEN for 'file'; it is still accepted because the connection holds the old PeerConfig."
+      ],
+      "observed_result": "Not executed (source-only run). The object identity difference between self.peers[node_id] and conn.peer is direct in source."
+    },
+    "remediation": {
+      "strategy": "On reload, update the live connection's peer reference or close connections whose service list changed, so revocation is immediate.",
+      "code_changes": [
+        {
+          "file_name": "app/lchp/runtime.py",
+          "fixed_code": "for node_id, conn in list(self.supervisor.connections.items()):\n    updated = self.supervisor.peers.get(node_id)\n    if updated is None or not updated.enabled or set(updated.services) != set(conn.peer.services):\n        asyncio.create_task(conn.close(\"peer_config_changed\"))"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Any admin ACL edit on a connected peer triggers it."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "The peer remains a credential holder and could reconnect anyway; the effect is delayed revocation, not new access."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "The stale object reference is unambiguous."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "lchp/stream-limit-unenforced",
+    "title": "READY advertises a 256-stream limit that _handle_open never enforces, so a peer can hold unlimited streams and sockets",
+    "description": "The handshake advertises stream_limit 256 in READY, but the field is never stored or compared. Every OPEN naming an allowed service creates a Stream, inserts it into the stream map and spawns a handler task; the ssh/rdp handlers additionally open and hold a real TCP connection to the local service. A peer can therefore hold unlimited concurrent streams, sockets and tasks, and can block each handler in Stream.write by advertising a zero window, keeping local target connections open indefinitely.",
+    "root_cause": "A negotiated protocol limit is advertised but never recorded or enforced, so stream creation is unbounded.",
+    "intended_behavior": "The receiver must enforce the stream limit it advertises, rejecting OPEN frames beyond it.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/lchp/session.py",
+        "line": 231,
+        "scope": "PeerConnection.handshake",
+        "description": "READY advertises stream_limit: 256."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/session.py",
+        "line": 419,
+        "scope": "PeerConnection._handle_open",
+        "description": "No stream counter is checked; only duplicate sid and service names are validated."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/session.py",
+        "line": 437,
+        "scope": "PeerConnection._handle_open",
+        "description": "A handler task is created for every OPEN."
+      },
+      {
+        "kind": "sink",
+        "file": "app/lchp/services.py",
+        "line": 231,
+        "scope": "proxy_service.handler",
+        "description": "Each ssh/rdp stream opens and holds a TCP connection to the local service."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/lchp/session.py",
+        "line": 425,
+        "description": "The peer's window value is accepted without a bound, allowing a zero-credit stream that parks the handler."
+      },
+      {
+        "file": "app/lchp/session.py",
+        "line": 555,
+        "description": "Stream.write waits while send_credit <= 0, so a zero-window stream holds its resources indefinitely."
+      },
+      {
+        "file": "app/lchp/session.py",
+        "line": 231,
+        "description": "The advertised limit is the only declaration of intent; no code reads it back."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "Requires an authenticated peer whose entry grants ssh or rdp."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Authenticated LunaConn peer with ssh/rdp service access.",
+      "payloads": [
+        "N OPEN frames with distinct stream ids, service='ssh', window=0"
+      ],
+      "instructions": [
+        "Complete the handshake, then send more than 256 OPEN frames with distinct stream ids and window 0.",
+        "Each OPEN is acknowledged and spawns a handler that connects to the agent's local sshd and parks on the zero window.",
+        "Observe that the agent accepts all of them and keeps the sockets open."
+      ],
+      "observed_result": "Not executed (source-only run). _handle_open has no counter and the advertised value is never consulted; the handler path opens a socket per stream."
+    },
+    "remediation": {
+      "strategy": "Store the negotiated stream limit and reject OPEN frames that would exceed it; also clamp the peer-advertised window to a sane maximum.",
+      "code_changes": [
+        {
+          "file_name": "app/lchp/session.py",
+          "fixed_code": "self._stream_limit = 256  # from READY\n...\nif len(self._streams) >= self._stream_limit:\n    await self._reject_stream(sid, \"stream limit exceeded\")\n    return\nwindow = max(1, min(4 * DEFAULT_WINDOW, int(data.get(\"window\", DEFAULT_WINDOW))))"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "Any authenticated peer can do it with trivial frames, but the peer is already a semi-trusted participant."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "File-descriptor and connection-table exhaustion on the agent plus denial of the admin's own remote access."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "The unenforced limit and per-OPEN allocation are explicit."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "lchp/tcp-preauth-accept-exhaustion",
+    "title": "Every pre-auth TCP accept holds a handshake slot for 8 s and buffers frames in an unbounded queue",
+    "description": "listen_tcp builds a TcpLink (starting a reader task) and awaits the handshake for up to 8 s for every accepted socket, before any HELLO or PSK check. The supervisor keeps no per-source or global count of inbound handshakes. TcpLink._inbox is an unbounded asyncio.Queue, so a client that keeps sending CRC-valid frames while the handshake waits can retain memory per connection.",
+    "claimed_root_cause": "Inbound connection admission is unbounded and the per-connection inbox has no size limit.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/lchp/tcp.py",
+        "line": 115,
+        "scope": "listen_tcp._accepted",
+        "description": "A TcpLink and handshake are created for every accepted socket."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/tcp.py",
+        "line": 30,
+        "scope": "TcpLink.__init__",
+        "description": "The inbox queue has no maxsize (contrast the UDP link's 512)."
+      },
+      {
+        "kind": "sink",
+        "file": "app/lchp/supervisor.py",
+        "line": 168,
+        "scope": "PeerSupervisor._accept",
+        "description": "No concurrency budget bounds simultaneous inbound handshakes."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/lchp/udp.py",
+        "line": 63,
+        "description": "The UDP path does bound its queue, showing the omission is specific to TCP."
+      }
+    ],
+    "blockers": [
+      "Impact depends on the process fd/handle limit and any OS/firewall connection-rate limiting, none of which is in source."
+    ],
+    "validation_plan": {
+      "local": "In a sandbox, open N idle TCP connections to a fixture supervisor and observe task/fd growth until the limit.",
+      "deployment": "Ask the owner for the service's file-descriptor limit and whether 17890/TCP is reachable beyond a trusted network."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "lchp/udp-preauth-link-amplification",
+    "title": "Unauthenticated UDP datagram allocates a link, two asyncio tasks and an 8-second HELLO retransmission burst",
+    "description": "The LCHP UDP listener accepts any well-formed datagram from any source. For an unknown conn_id it constructs a UdpLink (which immediately starts a 20 ms ticker task), inserts it into an unbounded map, and starts a handshake that sends a HELLO to the datagram's source address and retransmits it with no attempt cap until an 8 s timeout. No HELLO, AUTH proof or PSK is involved before this allocation. An unauthenticated sender can therefore force unbounded link objects, tasks and per-link timers on the event loop that also serves the panel's HTTP API and RDP/SSH WebSockets, and by spoofing the UDP source can direct the HELLO retransmissions at a third party.",
+    "root_cause": "Link state and handshake work are allocated from unauthenticated UDP input, and nothing bounds the number of concurrent pre-authentication links or handshake attempts.",
+    "intended_behavior": "A receiver should create transport state only after a cheap, bounded admission check (rate limit per source, global pre-auth slot cap, HELLO-first handshake) and should never allocate unbounded state from an unauthenticated packet.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/lchp/udp.py",
+        "line": 291,
+        "scope": "UdpEndpoint.datagram_received",
+        "description": "Every decoded datagram is accepted from any source without authentication or rate limiting."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/udp.py",
+        "line": 305,
+        "scope": "UdpEndpoint.datagram_received",
+        "description": "An unknown conn_id creates a new UdpLink and stores it in the unbounded self._links map."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/udp.py",
+        "line": 77,
+        "scope": "UdpLink.__init__",
+        "description": "The constructor immediately creates the 20 ms retransmission ticker task."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/supervisor.py",
+        "line": 168,
+        "scope": "PeerSupervisor._accept",
+        "description": "The inbound link is handed to PeerConnection.handshake with an 8 s timeout; no per-source or global concurrency cap exists."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/session.py",
+        "line": 186,
+        "scope": "PeerConnection.handshake",
+        "description": "The node sends its cleartext HELLO to the claimed source before any peer identity or PSK proof is checked."
+      },
+      {
+        "kind": "sink",
+        "file": "app/lchp/udp.py",
+        "line": 256,
+        "scope": "UdpLink._tick_loop",
+        "description": "Expired unacknowledged packets are retransmitted every tick with no retry limit, so one 44-byte packet produces repeated HELLO bytes toward the source."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/lchp/udp.py",
+        "line": 43,
+        "description": "TICK = 0.02 — every live link wakes the single event loop 50 times per second."
+      },
+      {
+        "file": "app/lchp/udp.py",
+        "line": 63,
+        "description": "FRAME_QUEUE_MAX bounds only each link's inbox, not the number of links."
+      },
+      {
+        "file": "app/lchp/supervisor.py",
+        "line": 168,
+        "description": "_accept has no connection counter, semaphore or per-IP accounting."
+      },
+      {
+        "file": "app/config.py",
+        "line": 49,
+        "description": "LUNADASH_LCHP_HOST defaults to 0.0.0.0 and LUNADASH_LCHP_ENABLED to 1, so the listener is network-reachable by default."
+      },
+      {
+        "file": "app/main.py",
+        "line": 31,
+        "description": "The LCHP supervisor starts inside the FastAPI lifespan, sharing the event loop with the panel."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "network_routing",
+        "description": "The attacker must be able to send UDP to port 17890. The default bind is 0.0.0.0 and LCHP is enabled by default, so this holds on any network path that reaches the host unless an external firewall filters it."
+      },
+      {
+        "kind": "environmental_dependency",
+        "description": "The reflection variant needs the attacker to be able to spoof UDP source addresses and the victim to accept unsolicited UDP."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Unauthenticated host with UDP reachability to the LCHP port.",
+      "payloads": [
+        "44-byte LCHP UDP datagram: MAGIC=0x4C43, VERSION=1, flags=F_DATA|F_SYN, random 64-bit conn_id, valid CRC32C, empty payload"
+      ],
+      "instructions": [
+        "Point a UDP sender at <panel>:17890 and send the datagram with the source address set to a victim (or to the attacker for the resource-exhaustion variant).",
+        "Observe the panel emitting HELLO frames back to that source and retransmitting them for roughly 8 seconds.",
+        "Repeat with distinct random conn_ids to accumulate links and tasks. No response from the attacker is required."
+      ],
+      "observed_result": "Not executed: this run was source-only (no OS-enforced sandbox on the audit host). Source determines the path: udp.py:305 creates the link, udp.py:77 starts the ticker, session.py:186 sends HELLO before authentication, and udp.py:256 retransmits without limit."
+    },
+    "remediation": {
+      "strategy": "Admit pre-auth LCHP traffic through a bounded gate: require the first datagram to be a HELLO, cap concurrent unauthenticated links globally and per source address, delay link/ticker allocation until a HELLO is received, cap HELLO retransmissions, and drop unknown conn_ids when the pre-auth budget is exhausted.",
+      "code_changes": [
+        {
+          "file_name": "app/lchp/udp.py",
+          "fixed_code": "# In UdpEndpoint.datagram_received, before creating a link:\n#   if packet.frame_type != HELLO or not self._admission.allow(addr[0]):\n#       return\n#   if len(self._links) >= MAX_PREAUTH_LINKS:\n#       self._admission.reject(addr[0]); return\n# And create the ticker lazily in UdpLink instead of in __init__."
+        },
+        {
+          "file_name": "app/lchp/supervisor.py",
+          "fixed_code": "# Add an asyncio.Semaphore(MAX_PENDING_HANDSHAKES) around PeerConnection.handshake\n# in _accept so unauthenticated inbound connections cannot exceed a fixed budget."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "high",
+        "reason": "The listener is unauthenticated, binds 0.0.0.0 by default, and one valid datagram is enough; no PSK or prior knowledge is required."
+      },
+      "impact": {
+        "score": "high",
+        "reason": "Sustained flooding starves the single event loop that serves the management panel and all RDP/SSH sessions, and the spoofed-source variant turns the panel into a reflector for third parties."
+      },
+      "overall_severity": "high"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Every step of the allocation and transmission path is present in source; only the attacker's network position is environmental."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "lchp/udp-unbound-addr-rst",
+    "title": "UDP packets are routed by conn_id only, so a spoofed RST from any address closes an established link",
+    "description": "UdpLink.feed_packet accepts the source address but never compares it with link.addr; an F_RST datagram is turned into link.close() before any authentication or sequence check, and F_DATA/F_ACK are accepted from any source. The conn_id is cleartext in every UDP header and protected only by an unkeyed CRC32C, so an on-path observer can terminate or desynchronise an authenticated session with one spoofed datagram.",
+    "claimed_root_cause": "The UDP receive path does not bind packets to the peer's address.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/lchp/udp.py",
+        "line": 128,
+        "scope": "UdpLink.feed_packet",
+        "description": "addr is accepted but never used."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/udp.py",
+        "line": 131,
+        "scope": "UdpLink.feed_packet",
+        "description": "F_RST immediately schedules close()."
+      },
+      {
+        "kind": "sink",
+        "file": "app/lchp/udp.py",
+        "line": 297,
+        "scope": "UdpEndpoint.datagram_received",
+        "description": "Packets are dispatched to a link purely by conn_id."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/lchp/protocol.py",
+        "line": 22,
+        "description": "The UDP header carries conn_id in cleartext; CRC32C is not a MAC."
+      }
+    ],
+    "blockers": [
+      "Requires an attacker who can observe a packet of the flow (on-path or mirrored segment) and spoof UDP source addresses; whether LCHP traffic traverses such a network is a deployment fact."
+    ],
+    "validation_plan": {
+      "local": "In a sandbox with two loopback namespaces, establish a UDP LCHP link and inject an F_RST with the observed conn_id from a different source port/address.",
+      "deployment": "Ask the owner whether LCHP endpoints share an untrusted L2 segment."
+    }
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "web/csrf-json-mutations",
+    "title": "Cross-site request forgery against cookie-authenticated JSON mutations",
+    "description": "Hypothesis: no anti-CSRF token exists, so admin PATCH/DELETE/POST could be forged from a malicious page.",
+    "claimed_root_cause": "Missing CSRF token.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/api/auth.py",
+        "line": 26,
+        "scope": "login",
+        "description": "Session cookie is SameSite=Lax."
+      },
+      {
+        "kind": "sink",
+        "file": "app/api/users.py",
+        "line": 80,
+        "scope": "update_user",
+        "description": "Mutations require a JSON Pydantic body."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/main.py",
+        "line": 39,
+        "description": "No CORSMiddleware, so a cross-origin JSON fetch fails its preflight."
+      }
+    ],
+    "reason": "SameSite=Lax blocks cross-site cookie attachment, JSON bodies force a preflight that is never granted, and there are no state-changing GETs. The one bodyless POST is /api/vault/lock, which is reported separately as unauthenticated."
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "web/dom-xss-modal-title",
+    "title": "Admin-controlled server name and username reach innerHTML through the shared modal helper",
+    "description": "openModal() builds its dialog with `modalEl.innerHTML = ... <h6 class=\"modal-title\">${title}</h6>`. Two call sites pass stored free text into that parameter without escaping: instances.js:497 (`测试连接 · ${s.name}`) and users.js:137 (`编辑用户 · ${u.username}`). Server names and usernames are accepted as arbitrary 1-128 / 3-64 character strings with no charset restriction, so a name containing markup is parsed as HTML when any admin opens that dialog. The sibling dialogs are escaped (instances.js:648, users.js:70, peers.js:280), which shows the omission is accidental. Exploitation requires admin rights to plant the value, so this is an admin-to-admin / shared-admin-account boundary rather than a lower-role escalation, and it becomes a critical path the moment any lower-trust source (operator, agent, import) writes these fields.",
+    "root_cause": "The shared modal helper interpolates a caller-supplied title into innerHTML, and callers pass stored free text that is never escaped at that boundary.",
+    "intended_behavior": "A modal title is text; it must be inserted as a text node (or escaped) regardless of what the caller passes.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/schemas.py",
+        "line": 47,
+        "scope": "ServerBase.name",
+        "description": "Server names are accepted as any 1-128 character string, with no character filtering."
+      },
+      {
+        "kind": "propagation",
+        "file": "static/js/views/instances.js",
+        "line": 497,
+        "scope": "InstancesView.test",
+        "description": "The stored server name is interpolated into the modal title without escaping."
+      },
+      {
+        "kind": "propagation",
+        "file": "static/js/views/users.js",
+        "line": 137,
+        "scope": "UsersView.editModal",
+        "description": "The stored username is interpolated into the modal title without escaping."
+      },
+      {
+        "kind": "sink",
+        "file": "static/js/ui.js",
+        "line": 12,
+        "scope": "openModal",
+        "description": "The title is concatenated into an innerHTML template and parsed as HTML."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "static/js/views/instances.js",
+        "line": 648,
+        "description": "The edit dialog escapes the same field, showing the escaping convention the test dialog missed."
+      },
+      {
+        "file": "static/js/ui.js",
+        "line": 3,
+        "description": "openModal takes title as a plain parameter and never escapes it."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authorization_role",
+        "description": "Only an admin can create or rename servers or users, so the payload must be planted by an admin (or by whoever controls the first admin account)."
+      },
+      {
+        "kind": "user_interaction",
+        "description": "A second admin must open the test or edit dialog for that row."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "An admin (or holder of a shared admin login) planting a value that another admin will open.",
+      "payloads": [
+        "<img src=x onerror=\"fetch('/api/users',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'backdoor',password:'Passw0rd!',role:'admin'})})\">"
+      ],
+      "instructions": [
+        "As an admin, create or rename a server (or user) with the payload as its name.",
+        "Wait for another admin to open 实例 → 测试连接 for that server (or 用户 → 编辑 for that user).",
+        "The markup runs in the panel origin with the victim's session, allowing authenticated API calls as that admin."
+      ],
+      "observed_result": "Not executed (source-only run). The sink and both unescaped call sites are direct in source; the only precondition is that a stored name contains markup."
+    },
+    "remediation": {
+      "strategy": "Make openModal escape the title (and any other text parameter) at the sink, and use textContent for the title node so future callers cannot reintroduce the bug.",
+      "code_changes": [
+        {
+          "file_name": "static/js/ui.js",
+          "fixed_code": "modalEl.innerHTML = `\n  <div class=\"modal-dialog ${size}\">\n    <div class=\"modal-content\">\n      <div class=\"modal-header py-2\">\n        <h6 class=\"modal-title\"></h6>\n        ...`;\nmodalEl.querySelector(\".modal-title\").textContent = title;"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Requires admin authority to store the payload and a second admin to open the dialog."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "Script execution in the panel origin can drive every admin API, including creating persistent admins and using an unlocked vault."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "The unescaped interpolation and the innerHTML sink are both explicit; the escaped sibling calls confirm intent."
+    }
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "web/files-path-traversal",
+    "title": "Path traversal from the file API into arbitrary agent files",
+    "description": "Hypothesis: path/root from /api/servers/{id}/files are forwarded to the agent unchecked, allowing ../, absolute, drive-letter or UNC escapes.",
+    "claimed_root_cause": "Missing normalization before file operations.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/api/files.py",
+        "line": 39,
+        "scope": "list_files",
+        "description": "path is forwarded verbatim to the LCHP file RPC."
+      },
+      {
+        "kind": "sink",
+        "file": "app/lchp/services.py",
+        "line": 269,
+        "scope": "FileService._resolve",
+        "description": "The sink normalizes, resolves and requires target.relative_to(root)."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/lchp/services.py",
+        "line": 281,
+        "description": "relative_to() raises '路径越界' for anything outside the root; symlinks are resolved first."
+      }
+    ],
+    "reason": "The sink confines every operation to the configured roots; ../, absolute paths, drive letters, UNC paths and symlinks all resolve outside the root and are rejected."
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "web/jwt-alg-confusion",
+    "title": "JWT algorithm confusion through the token header",
+    "description": "Hypothesis: the attacker-controlled header could request alg=none or RSA confusion and pass verification.",
+    "claimed_root_cause": "Verification might trust the header alg.",
+    "trace": [
+      {
+        "kind": "sink",
+        "file": "app/security.py",
+        "line": 70,
+        "scope": "decode_token",
+        "description": "The header is never parsed; HMAC-SHA256 with the server secret is always recomputed."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/security.py",
+        "line": 75,
+        "description": "hmac.compare_digest over the recomputed signature."
+      }
+    ],
+    "reason": "The algorithm is pinned by construction; no kid/jku/x5u key selection exists. The only signing-key weakness is the separate default-secret finding."
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "web/jwt-default-secret",
+    "title": "Default JWT signing key allows forged admin cookies when LUNADASH_JWT_SECRET is unset",
+    "description": "Settings.jwt_secret falls back to the literal 'dev-only-insecure-secret-change-me'. create_token and decode_token both use it, so an attacker who knows the fallback can mint a token for any user id, including admin id 1, and get_current_user will accept it. Whether this is exploitable depends entirely on the deployed configuration: the installer generates a random 48-byte secret and refuses to reuse the insecure literal, but a manual run or a hand-edited deployment can leave the default.",
+    "claimed_root_cause": "A publicly known fallback signing key is accepted for authentication instead of failing closed.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/config.py",
+        "line": 38,
+        "scope": "Settings.__init__",
+        "description": "jwt_secret defaults to the constant string."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/security.py",
+        "line": 60,
+        "scope": "create_token",
+        "description": "Tokens are signed with settings.jwt_secret."
+      },
+      {
+        "kind": "sink",
+        "file": "app/security.py",
+        "line": 75,
+        "scope": "decode_token",
+        "description": "Verification uses the same value, so a forged token validates."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/config.py",
+        "line": 38,
+        "description": "Default literal 'dev-only-insecure-secret-change-me'."
+      },
+      {
+        "file": "installer/server.py",
+        "line": 258,
+        "description": "The installer generates secrets.token_urlsafe(48) and treats the literal as insecure."
+      },
+      {
+        "file": "app/deps.py",
+        "line": 32,
+        "description": "After signature verification only existence/enabled are checked, so any sub id works."
+      }
+    ],
+    "blockers": [
+      "The deployed configuration is not in the repository: whether LUNADASH_JWT_SECRET (or a generated .env) is present on the target panel cannot be determined from source.",
+      "Without the deployment, the panel's network reachability and whether it was installed with install.py are unknown."
+    ],
+    "validation_plan": {
+      "local": "In a disposable checkout with no .env, start the app with an isolated LUNADASH_HOME and verify that a token signed with the literal secret is accepted by /api/auth/me as the admin user (requires an OS sandbox).",
+      "deployment": "Ask the owner to run `grep -c '^LUNADASH_JWT_SECRET=' <data-dir>/.env` (or inspect the service environment) and confirm the value is neither absent nor the literal default."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "web/jwt-no-revocation",
+    "title": "Password reset and logout do not invalidate existing session tokens",
+    "description": "Tokens carry only sub, role, iat and exp; get_current_user accepts any correctly signed unexpired token for an existing enabled user. Changing a user's password rewrites the hash but does not touch issued tokens, and logout only deletes the browser cookie. A stolen token therefore keeps working for up to the 12-hour TTL after the password is reset — the standard recovery action does not evict the attacker.",
+    "root_cause": "Sessions are stateless with no token version, jti denylist or password-change timestamp, so the only revocation lever is disabling the account.",
+    "intended_behavior": "An administrative password reset must invalidate previously issued sessions for that account.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/api/users.py",
+        "line": 90,
+        "scope": "update_user",
+        "description": "The admin sets a new password hash."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/security.py",
+        "line": 54,
+        "scope": "create_token",
+        "description": "Tokens contain no per-session or per-password-version claim."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/api/auth.py",
+        "line": 38,
+        "scope": "logout",
+        "description": "Logout only deletes the cookie; the token itself stays valid."
+      },
+      {
+        "kind": "sink",
+        "file": "app/deps.py",
+        "line": 19,
+        "scope": "get_current_user",
+        "description": "Verification checks signature and expiry only, with no revocation lookup."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/security.py",
+        "line": 64,
+        "description": "Payload is exactly sub/role/iat/exp."
+      },
+      {
+        "file": "app/security.py",
+        "line": 78,
+        "description": "decode_token only verifies the signature and exp."
+      },
+      {
+        "file": "app/api/users.py",
+        "line": 90,
+        "description": "The password update performs no session invalidation."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "authentication_level",
+        "description": "The attacker must already hold a valid token (theft via XSS, logs, backups or a shared machine)."
+      },
+      {
+        "kind": "timing_dependency",
+        "description": "The window is bounded by the token TTL, 12 hours by default."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Holder of a stolen ld_token whose password is then reset.",
+      "payloads": [
+        "Cookie: ld_token=<stolen token> on GET /api/auth/me"
+      ],
+      "instructions": [
+        "Obtain a valid token for a user.",
+        "Have an admin change that user's password (or have the user log out).",
+        "Replay the original token; it still authenticates until exp."
+      ],
+      "observed_result": "Not executed (source-only run). The claims set and the verification path contain no revocation state, so the replay is deterministic."
+    },
+    "remediation": {
+      "strategy": "Add a per-user token version (or password_changed_at) to the claims and compare it on every request; bump it on password change, logout and disable.",
+      "code_changes": [
+        {
+          "file_name": "app/security.py",
+          "fixed_code": "payload = {\"sub\": subject, \"role\": role, \"tv\": token_version, \"iat\": now, \"exp\": now + ttl}\n# decode_token returns claims; get_current_user compares int(claims.get(\"tv\", 0)) == user.token_version"
+        },
+        {
+          "file_name": "app/models.py",
+          "fixed_code": "token_version: Mapped[int] = mapped_column(Integer, default=0)"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Requires prior token theft."
+      },
+      "impact": {
+        "score": "medium",
+        "reason": "The attacker keeps the account's authority for up to 12 hours after a password reset."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "The absence of any revocation state is directly observable."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "web/login-no-throttle",
+    "title": "Password login has no rate limit or lockout",
+    "description": "login() runs bcrypt cost 12 for every attempt against an existing username with no counter, lockout, delay or per-source limit anywhere in the app. Unknown usernames short-circuit before bcrypt, which both leaks username existence by timing and lets an attacker flood real attempts cheaply.",
+    "claimed_root_cause": "No throttling on the authentication endpoint.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/api/auth.py",
+        "line": 18,
+        "scope": "login",
+        "description": "Public login endpoint with no throttle."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/security.py",
+        "line": 31,
+        "scope": "verify_password",
+        "description": "bcrypt cost 12 per attempt."
+      },
+      {
+        "kind": "sink",
+        "file": "app/api/auth.py",
+        "line": 30,
+        "scope": "login",
+        "description": "Success issues a 12-hour token."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/api/auth.py",
+        "line": 21,
+        "description": "Same 401 detail for unknown user and wrong password, but only the existing-user path pays bcrypt cost."
+      },
+      {
+        "file": "app/api/users.py",
+        "line": 20,
+        "description": "Created users have min 8-char passwords."
+      }
+    ],
+    "blockers": [
+      "Impact depends on deployed password strength and panel reachability, neither visible in source.",
+      "The audit host cannot run a timing measurement under an OS-enforced sandbox."
+    ],
+    "validation_plan": {
+      "local": "In a sandbox with a fixture DB, measure response time for existing vs unknown usernames over many requests and attempt 10^3 logins to confirm no lockout.",
+      "deployment": "Ask the owner about account password policy and whether the panel sits behind a reverse proxy with rate limiting."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "web/openapi-docs-unauth",
+    "title": "FastAPI /docs, /redoc and /openapi.json are publicly served",
+    "description": "create_app builds FastAPI() without overriding docs_url/redoc_url/openapi_url, so the full API schema — including admin-only routes and request models such as InitRequest, UnlockRequest, UserCreate and PeerCreate — is available to anonymous callers.",
+    "root_cause": "Default FastAPI documentation endpoints are left enabled on a management panel.",
+    "intended_behavior": "The API schema should be disabled or require authentication in production.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/main.py",
+        "line": 39,
+        "scope": "create_app",
+        "description": "FastAPI() is constructed with defaults, which expose /docs, /redoc and /openapi.json."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/main.py",
+        "line": 39,
+        "description": "No docs_url/redoc_url/openapi_url override and no auth middleware."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "network_routing",
+        "description": "Reachability of the HTTP listener."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Anonymous client.",
+      "payloads": [
+        "GET /openapi.json"
+      ],
+      "instructions": [
+        "Request /openapi.json and enumerate paths and schemas."
+      ],
+      "observed_result": "Not executed (source-only run); FastAPI defaults apply because the constructor does not override them."
+    },
+    "remediation": {
+      "strategy": "Disable docs in production or require authentication for them.",
+      "code_changes": [
+        {
+          "file_name": "app/main.py",
+          "fixed_code": "app = FastAPI(title=\"lunadash\", version=\"0.1.0\", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "high",
+        "reason": "Enabled by default."
+      },
+      "impact": {
+        "score": "informational",
+        "reason": "Attack-surface disclosure only."
+      },
+      "overall_severity": "informational"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Framework default."
+    }
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "web/operator-privilege-escalation",
+    "title": "Operator-to-admin privilege escalation through admin routes",
+    "description": "Hypothesis: an operator could reach admin-only or cross-tenant routes by manipulating the token role claim or request fields.",
+    "claimed_root_cause": "Authorization might trust the JWT role claim or omit per-resource checks.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/deps.py",
+        "line": 38,
+        "scope": "require_admin",
+        "description": "Role is read from the DB user, not the token."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/api/users.py",
+        "line": 45,
+        "description": "require_admin guards user listing and all mutations."
+      },
+      {
+        "file": "app/api/servers.py",
+        "line": 67,
+        "description": "require_admin guards server CRUD and tests."
+      }
+    ],
+    "reason": "Every admin route is guarded by require_admin against the DB role, and every server-scoped route for operators enforces the server_users grant."
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "web/session-cookie-no-secure",
+    "title": "Session cookie lacks the Secure attribute",
+    "description": "set_cookie sets httponly and samesite='lax' but not secure, and the app itself serves plain HTTP (TLS is expected from an external reverse proxy). Any request over an HTTP hop carries the bearer token in cleartext and is replayable for 12 hours.",
+    "claimed_root_cause": "The session cookie is not marked Secure, so a browser will send it over plaintext HTTP.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/api/auth.py",
+        "line": 26,
+        "scope": "login",
+        "description": "set_cookie omits secure=True."
+      },
+      {
+        "kind": "sink",
+        "file": "app/main.py",
+        "line": 71,
+        "scope": "__main__",
+        "description": "The app itself listens on plain HTTP."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/api/auth.py",
+        "line": 31,
+        "description": "Only httponly and samesite are set."
+      },
+      {
+        "file": "docs/installer.md",
+        "line": 452,
+        "description": "Documentation expects an HTTPS reverse proxy for non-loopback deployment."
+      }
+    ],
+    "blockers": [
+      "Whether the panel is deployed behind TLS is a deployment fact; with the default loopback bind there is no network exposure."
+    ],
+    "validation_plan": {
+      "deployment": "Ask the owner to confirm the panel is served only over HTTPS (reverse proxy) and that the backend port is not reachable directly."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "web/setup-init-first-run-takeover",
+    "title": "First caller of /api/setup/init becomes admin and fixes the vault master password",
+    "description": "setup_init is public and only checks whether an admin row exists. The installer deliberately leaves admin creation to the web UI, so between service start and the operator's first visit the instance is unclaimed; the first caller sets the admin credentials and, when the vault does not exist yet, the master password. The count check and the ~100 ms scrypt call are also a check-then-act window for two concurrent callers.",
+    "claimed_root_cause": "First-run administrative bootstrap is authorized only by the absence of an admin row, with no ownership proof (loopback-only, one-time token, or out-of-band provisioning).",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/api/setup.py",
+        "line": 49,
+        "scope": "setup_init",
+        "description": "Public route; the only guard is admin_exists."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/api/setup.py",
+        "line": 55,
+        "scope": "setup_init",
+        "description": "vault.init(req.master_password) sets the master password when no vault exists."
+      },
+      {
+        "kind": "sink",
+        "file": "app/api/setup.py",
+        "line": 58,
+        "scope": "setup_init",
+        "description": "An admin user row is created with the caller's credentials."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/api/setup.py",
+        "line": 50,
+        "description": "admin_exists is checked then acted on non-atomically."
+      },
+      {
+        "file": "installer/server.py",
+        "line": 274,
+        "description": "The installer intentionally does not create the admin, so the unclaimed window is the designed flow."
+      }
+    ],
+    "blockers": [
+      "Whether the panel is reachable by anyone else before the operator completes setup is a deployment fact (default 127.0.0.1 bind, but service auto-start and non-loopback binds change it)."
+    ],
+    "validation_plan": {
+      "local": "In a sandbox with an empty LUNADASH_HOME, start the app bound to loopback and POST /api/setup/init from a second local user; confirm the admin and vault are claimed.",
+      "deployment": "Ask the owner to confirm the panel is bound to loopback (or that first-run setup is completed before the service is exposed) and whether the installer starts the service before the browser step."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "web/unauth-state-disclosure",
+    "title": "Unauthenticated setup/health endpoints expose admin, vault and lock state",
+    "description": "/api/setup/status and /api/health are reachable without authentication and return admin_created, vault_initialized, vault_unlocked and vault_locked. This lets an anonymous visitor detect the uninitialized window (when /api/setup/init can be claimed) and the moment the vault is unlocked.",
+    "root_cause": "Deployment security state is exposed through public endpoints.",
+    "intended_behavior": "After first-run setup, security state should be visible only to authenticated operators.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/api/setup.py",
+        "line": 18,
+        "scope": "setup_status",
+        "description": "No authentication dependency; returns admin_exists, vault_initialized and vault_unlocked."
+      },
+      {
+        "kind": "sink",
+        "file": "app/main.py",
+        "line": 51,
+        "scope": "health",
+        "description": "Also public, returning vault_locked."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/api/setup.py",
+        "line": 21,
+        "description": "admin_created/vault_initialized/vault_unlocked are computed from live state."
+      },
+      {
+        "file": "app/main.py",
+        "line": 41,
+        "description": "No router-level dependency compensates."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "network_routing",
+        "description": "Reachability of the HTTP listener."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Anonymous client.",
+      "payloads": [
+        "GET /api/setup/status",
+        "GET /api/health"
+      ],
+      "instructions": [
+        "Request both endpoints without a session cookie and read the boolean fields."
+      ],
+      "observed_result": "Not executed (source-only run); the handlers are declared without dependencies and return the fields directly."
+    },
+    "remediation": {
+      "strategy": "Require authentication for setup status after initialization and drop vault state from the public health check.",
+      "code_changes": [
+        {
+          "file_name": "app/api/setup.py",
+          "fixed_code": "@router.get(\"/setup/status\")\ndef setup_status(user: User | None = Depends(optional_user)):\n    ..."
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "high",
+        "reason": "Publicly reachable, no preconditions."
+      },
+      "impact": {
+        "score": "informational",
+        "reason": "Reconnaissance only; no credentials or server data are disclosed."
+      },
+      "overall_severity": "informational"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Directly visible."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "web/vault-files-world-readable",
+    "title": "Vault metadata and SQLite credential store are created with default permissions",
+    "description": "Vault.init writes data/vault.json with Path.write_text and no chmod; the data directory, SQLite database and its journal inherit the process umask. On a multi-user POSIX host the salt and verifier become readable to other local users, enabling an offline dictionary attack on the master password and then decryption of the also-readable password_enc values.",
+    "claimed_root_cause": "Security-sensitive files are created without restrictive permissions.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/security.py",
+        "line": 116,
+        "scope": "Vault.init",
+        "description": "vault.json is written with write_text and default mode."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/config.py",
+        "line": 34,
+        "scope": "Settings.__init__",
+        "description": "The data directory is created with Path.mkdir and default mode."
+      },
+      {
+        "kind": "sink",
+        "file": "app/db.py",
+        "line": 16,
+        "scope": "engine",
+        "description": "SQLite creates lunadash.db with default permissions."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/security.py",
+        "line": 108,
+        "description": "Salt and encrypted verifier are serialized to disk."
+      },
+      {
+        "file": "installer/server.py",
+        "line": 446,
+        "description": "The installer creates the data directory without an explicit mode."
+      }
+    ],
+    "blockers": [
+      "Filesystem permission outcome depends on the host umask/ACLs and on whether other local users exist; Windows service profiles normally block other users."
+    ],
+    "validation_plan": {
+      "local": "In a POSIX sandbox with umask 022, initialize the vault and stat data/vault.json and data/lunadash.db.",
+      "deployment": "Ask the owner to run `stat -c '%a %U %n' <data-dir>/vault.json <data-dir>/lunadash.db` and report the modes."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "web/vault-lock-unauth",
+    "title": "Unauthenticated POST /api/vault/lock locks the vault and tears down every RDP/SSH session",
+    "description": "/api/vault/lock is registered with no authentication or role dependency. A single anonymous request awaits runtime.disconnect_all(), which blanks every in-memory peer PSK, disables the peers and closes every LCHP connection, then clears the in-process Fernet key. All RDP, SSH and file sessions stop, every vault-gated route returns 423, and the panel does not recover until a human enters the master password (the installer does not persist it by default).",
+    "root_cause": "A process-global, security-state-changing operation is exposed to anonymous callers because the route declares no authentication dependency.",
+    "intended_behavior": "Locking the vault destroys every active session, so it must require an authenticated operator at minimum, and normally admin.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/api/setup.py",
+        "line": 85,
+        "scope": "vault_lock",
+        "description": "The route handler takes no Depends argument, so any caller reaches it."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/api/setup.py",
+        "line": 86,
+        "scope": "vault_lock",
+        "description": "runtime.disconnect_all() is awaited before the vault is locked."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/lchp/runtime.py",
+        "line": 179,
+        "scope": "LunaRuntime.disconnect_all",
+        "description": "Every peer PSK is blanked, peers are disabled and every live connection is closed."
+      },
+      {
+        "kind": "sink",
+        "file": "app/security.py",
+        "line": 152,
+        "scope": "Vault.lock",
+        "description": "The only in-process decryption key is discarded, so credential-backed features stop working."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/main.py",
+        "line": 41,
+        "description": "The setup router is mounted under /api with no router-level dependency, so the missing per-route dependency is not compensated elsewhere."
+      },
+      {
+        "file": "app/api/setup.py",
+        "line": 88,
+        "description": "vault.lock() returns {\"ok\": True} to the anonymous caller, confirming success."
+      },
+      {
+        "file": "scripts/e2e_smoke.py",
+        "line": 135,
+        "description": "The only legitimate caller is a test script; the SPA never calls the route."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "network_routing",
+        "description": "The attacker must reach the panel HTTP listener. The default LUNADASH_HOST is 127.0.0.1, which limits this to local processes or a network-exposed deployment (reverse proxy, non-loopback bind)."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Anonymous network client able to reach the panel HTTP port.",
+      "payloads": [
+        "POST /api/vault/lock (no cookie, no body)"
+      ],
+      "instructions": [
+        "Send an unauthenticated POST to /api/vault/lock on the panel.",
+        "Observe HTTP 200 with {\"ok\": true}.",
+        "Observe that subsequent vault-gated requests return 423 and that active RDP/SSH sessions are closed."
+      ],
+      "observed_result": "Not executed (source-only run). The route declaration at app/api/setup.py:85 has no dependency and the bodies of disconnect_all()/vault.lock() are unconditional, so success is source-determined."
+    },
+    "remediation": {
+      "strategy": "Require an authenticated admin for vault lock, and make the operation idempotent and confirmable rather than an anonymous side effect.",
+      "code_changes": [
+        {
+          "file_name": "app/api/setup.py",
+          "fixed_code": "@router.post(\"/vault/lock\")\nasync def vault_lock(user: User = Depends(require_admin)) -> dict:\n    await runtime.disconnect_all()\n    vault.lock()\n    return {\"ok\": True}"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "medium",
+        "reason": "No credential or precondition is needed, but the default loopback bind means the attacker usually needs local access or a network-exposed deployment."
+      },
+      "impact": {
+        "score": "high",
+        "reason": "Every interactive session on every managed machine is terminated and the credential vault stays locked until a human intervenes."
+      },
+      "overall_severity": "medium"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "The missing dependency and the unconditional teardown are directly visible."
+    }
+  },
+  {
+    "verdict": "needs_validation",
+    "fingerprint": "web/vault-unlock-unauth",
+    "title": "Unauthenticated /api/vault/unlock is an unthrottled master-password oracle and scrypt amplifier",
+    "description": "POST /api/vault/unlock accepts an unauthenticated body and returns 401/200 from Vault.unlock() with no rate limit, lockout or delay. Each attempt runs scrypt n=2^15 (about 32 MB and ~100 ms CPU), so anonymous requests both guess the single secret protecting all credentials and consume server CPU in parallel.",
+    "claimed_root_cause": "The master-password verification endpoint is anonymous and unthrottled.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/api/setup.py",
+        "line": 75,
+        "scope": "vault_unlock",
+        "description": "No dependency; accepts an arbitrary master_password."
+      },
+      {
+        "kind": "propagation",
+        "file": "app/security.py",
+        "line": 136,
+        "scope": "Vault.unlock",
+        "description": "Each call derives the scrypt key before comparing the verifier."
+      },
+      {
+        "kind": "sink",
+        "file": "app/api/setup.py",
+        "line": 78,
+        "scope": "vault_unlock",
+        "description": "Success unlocks the vault process-wide and reloads peers."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/security.py",
+        "line": 120,
+        "description": "scrypt n=2**15, r=8, maxmem 128 MB per attempt."
+      },
+      {
+        "file": "app/api/setup.py",
+        "line": 75,
+        "description": "No authentication dependency."
+      }
+    ],
+    "blockers": [
+      "Exploitability depends on the deployed master password's entropy and on network reachability of the panel; neither is in source.",
+      "A correct guess alone does not disclose credentials, so impact also depends on what else the attacker reaches."
+    ],
+    "validation_plan": {
+      "local": "In a sandbox, time N sequential unauthenticated unlock attempts against a fixture vault and confirm they are all processed with no delay or lockout.",
+      "deployment": "Ask the owner whether the panel is reachable beyond loopback and what password policy the master password follows."
+    }
+  },
+  {
+    "verdict": "rejected",
+    "fingerprint": "web/ws-cross-site-hijack",
+    "title": "Cross-site WebSocket hijacking of the RDP/SSH sockets",
+    "description": "Hypothesis: WebSocket routes authenticate only from the cookie and never check Origin, so a malicious page could open a session with the victim's cookie.",
+    "claimed_root_cause": "No Origin validation on the WebSocket upgrade.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "app/api/lunaconn.py",
+        "line": 69,
+        "scope": "_authorize",
+        "description": "Authorization uses the ld_token cookie."
+      },
+      {
+        "kind": "sink",
+        "file": "app/api/lunaconn.py",
+        "line": 371,
+        "scope": "lunaconn_websocket",
+        "description": "Close code 4401 when the cookie is absent."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "app/api/auth.py",
+        "line": 31,
+        "description": "SameSite=Lax prevents the cookie from being sent on a cross-site WebSocket subresource request."
+      }
+    ],
+    "reason": "With SameSite=Lax the cross-site handshake carries no cookie and is rejected. Origin checking is hardening only."
+  }
+]

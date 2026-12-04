@@ -15,6 +15,10 @@ from .protocol import Frame, ProtocolError, TcpFrameDecoder, encode_tcp_frame
 
 logger = logging.getLogger(__name__)
 
+# Bound the per-link inbox so a peer that floods frames while the handshake is
+# still in progress cannot retain unbounded memory.
+FRAME_QUEUE_MAX = 512
+
 
 class LinkClosed(ConnectionError):
     pass
@@ -27,7 +31,7 @@ class TcpLink:
         self.reader = reader
         self.writer = writer
         self._decoder = TcpFrameDecoder()
-        self._inbox: asyncio.Queue[Frame | None] = asyncio.Queue()
+        self._inbox: asyncio.Queue[Frame | None] = asyncio.Queue(maxsize=FRAME_QUEUE_MAX)
         self._send_lock = asyncio.Lock()
         self._closed = False
         self._reader_task = asyncio.create_task(self._read_loop(), name="lchp-tcp-reader")
@@ -45,7 +49,10 @@ class TcpLink:
                 if not chunk:
                     break
                 for frame in self._decoder.feed(chunk):
-                    await self._inbox.put(frame)
+                    try:
+                        self._inbox.put_nowait(frame)
+                    except asyncio.QueueFull:
+                        raise ProtocolError("receive queue overflow")
         except (asyncio.CancelledError, ProtocolError):
             if not self._closed:
                 logger.info("LCHP TCP link %s dropped: protocol error", self.remote)

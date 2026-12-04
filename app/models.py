@@ -30,6 +30,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(256))
     role: Mapped[str] = mapped_column(String(16), default="operator")  # admin | operator
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Bumped on password change, logout and disable so issued tokens stop working.
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
     servers: Mapped[list["Server"]] = relationship(

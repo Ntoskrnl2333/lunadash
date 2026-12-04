@@ -6,9 +6,22 @@ directory. Default is <repo>/data but can be overridden with LUNADASH_HOME.
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
+from .envfile import load_env_file
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# Optional .env file written by ``install.py``.  It is loaded with setdefault
+# semantics, so variables exported by the process always win.  A malformed
+# file must never prevent the panel from starting.
+ENV_FILE = Path(os.environ.get("LUNADASH_ENV_FILE") or REPO_ROOT / ".env").expanduser()
+if ENV_FILE.is_file():
+    try:
+        load_env_file(ENV_FILE)
+    except (OSError, ValueError) as exc:
+        print(f"[lunadash] ignoring env file {ENV_FILE}: {exc}", file=sys.stderr)
 
 
 class Settings:
@@ -26,6 +39,8 @@ class Settings:
         )
         self.jwt_access_ttl = int(os.environ.get("LUNADASH_JWT_TTL", str(12 * 3600)))
         self.master_password_env = os.environ.get("LUNADASH_MASTER_PASSWORD", "")
+        # Mark the session cookie Secure when the panel is always served over HTTPS.
+        self.cookie_secure = os.environ.get("LUNADASH_COOKIE_SECURE", "0") not in ("0", "false", "False")
 
         # Collector tuning
         self.metric_interval_s = float(os.environ.get("LUNADASH_METRIC_INTERVAL", "2"))

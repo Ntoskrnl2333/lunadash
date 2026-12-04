@@ -9,16 +9,19 @@ export function openModal({ title, body, okText = "确定", onOk, size = "", dis
     <div class="modal-dialog ${size}">
       <div class="modal-content">
         <div class="modal-header py-2">
-          <h6 class="modal-title">${title}</h6>
+          <h6 class="modal-title"></h6>
           ${dismissible ? '<button type="button" class="btn-close" data-bs-dismiss="modal"></button>' : ""}
         </div>
         <div class="modal-body"></div>
         <div class="modal-footer py-2">
           <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">取消</button>
-          <button type="button" class="btn btn-sm ${danger ? "btn-danger" : "btn-primary"}" id="modal-ok">${okText}</button>
+          <button type="button" class="btn btn-sm ${danger ? "btn-danger" : "btn-primary"}" id="modal-ok"></button>
         </div>
       </div>
     </div>`;
+  // Titles and button labels are text: never let a caller inject markup here.
+  modalEl.querySelector(".modal-title").textContent = title;
+  modalEl.querySelector("#modal-ok").textContent = okText;
   root.append(modalEl);
   const bodyEl = modalEl.querySelector(".modal-body");
   bodyEl.append(body);

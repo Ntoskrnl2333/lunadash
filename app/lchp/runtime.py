@@ -126,6 +126,7 @@ class LunaRuntime:
         self.node_id = ""
         self.node_name = ""
         self._status_tasks: set[asyncio.Task] = set()
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._started = False
 
     # -- identity ----------------------------------------------------------- #
@@ -157,6 +158,7 @@ class LunaRuntime:
         if self._started or not settings.lchp_enabled:
             return
         self._started = True
+        self._loop = asyncio.get_running_loop()
         self.node_id, self.node_name, role = self._load_identity()
         local = LocalIdentity(
             node_id=self.node_id,
@@ -234,14 +236,29 @@ class LunaRuntime:
                 peer.last_error = error
             self.supervisor.upsert_peer(peer)
             if not peer.enabled and self.supervisor.connections.get(row.node_id):
-                with contextlib.suppress(Exception):
-                    asyncio.create_task(
-                        self.supervisor.connections[row.node_id].close("peer_disabled")
-                    )
+                self._close_threadsafe(row.node_id, "peer_disabled")
         for node_id in list(self.supervisor.peers):
             if node_id not in seen:
                 self.supervisor.remove_peer(node_id)
+        # A live connection keeps the PeerConfig it handshook with, so a service
+        # list change only takes effect if that connection is closed.
+        for node_id, conn in list(self.supervisor.connections.items()):
+            updated = self.supervisor.peers.get(node_id)
+            if updated is None:
+                continue
+            if set(updated.services) != set(conn.peer.services):
+                self._close_threadsafe(node_id, "peer_config_changed")
 
+    def _close_threadsafe(self, node_id: str, reason: str) -> None:
+        """Close a live connection from a non-async call site."""
+        loop = self._loop
+        conn = self.supervisor.connections.get(node_id) if self.supervisor else None
+        if loop is None or loop.is_closed() or conn is None:
+            return
+        with contextlib.suppress(RuntimeError):
+            loop.call_soon_threadsafe(
+                lambda: asyncio.ensure_future(conn.close(reason))
+            )
     def peer_summary(self, row: LunaPeer) -> dict[str, Any]:
         endpoints = _loads_list(row.endpoints_json)
         transports = _loads_list(row.transports_json)

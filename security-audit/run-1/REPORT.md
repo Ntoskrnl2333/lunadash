@@ -150,3 +150,8 @@ The official validators refuse to open files on win32 (they require `O_NOFOLLOW`
 they were run through a byte-for-byte copy with only that open-guard neutralized (`shim.cjs`); the
 regular-file and size-limit checks remained active. Results: `PASS: 25 findings valid`,
 `PASS: 16 coverage units valid`.
+
+## 6. Remediation applied
+
+The confirmed findings were fixed on this branch; see `FIXES.md` for the per-finding change,
+behaviour changes and the test results that verify each fix.

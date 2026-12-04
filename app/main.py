@@ -1,6 +1,7 @@
 """FastAPI application assembly."""
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -36,7 +37,24 @@ async def lifespan(app: FastAPI):
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="lunadash", version="0.1.0", lifespan=lifespan)
+    # API docs enumerate every admin route and request model, so they are opt-in.
+    docs = os.environ.get("LUNADASH_DOCS", "0") not in ("0", "false", "False")
+    app = FastAPI(
+        title="lunadash",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
+
+    @app.middleware("http")
+    async def security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        return response
 
     app.include_router(setup.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")

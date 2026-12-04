@@ -51,12 +51,22 @@ def _b64url_decode(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + pad)
 
 
-def create_token(subject: str, role: str, ttl: int | None = None) -> str:
+def create_token(
+    subject: str, role: str, ttl: int | None = None, token_version: int = 0
+) -> str:
     ttl = ttl or settings.jwt_access_ttl
     header = _b64url(json.dumps({"alg": _ALGO, "typ": "JWT"}).encode())
     now = int(time.time())
     payload = _b64url(
-        json.dumps({"sub": subject, "role": role, "iat": now, "exp": now + ttl}).encode()
+        json.dumps(
+            {
+                "sub": subject,
+                "role": role,
+                "tv": int(token_version),
+                "iat": now,
+                "exp": now + ttl,
+            }
+        ).encode()
     )
     signing = f"{header}.{payload}".encode()
     sig = hmac.new(settings.jwt_secret.encode(), signing, hashlib.sha256).digest()

@@ -27,6 +27,7 @@ from .protocol import (
     F_DATA,
     F_FRAG,
     F_RST,
+    HELLO,
     MAX_UDP_WINDOW,
     Frame,
     ProtocolError,
@@ -42,6 +43,12 @@ INITIAL_RTO = 0.25
 MAX_RTO = 2.0
 TICK = 0.02
 FRAME_QUEUE_MAX = 512
+# Pre-authentication admission limits: a link is only created from a HELLO and
+# only while these budgets allow, so an unauthenticated flood cannot allocate
+# unbounded links, ticker tasks or HELLO retransmissions.
+MAX_PREAUTH_LINKS = 256
+MAX_PREAUTH_PER_SOURCE = 8
+MAX_RETRIES = 20
 
 
 @dataclass(slots=True)
@@ -74,9 +81,14 @@ class UdpLink:
         self._frag_type = 0
         self._frag_count = 0
         self._frag_parts: list[bytes] = []
-        self._ticker: asyncio.Task | None = asyncio.create_task(
-            self._tick_loop(), name="lchp-udp-ticker"
-        )
+        self._ticker: asyncio.Task | None = None
+
+    def _ensure_ticker(self) -> None:
+        """Start the retransmit loop lazily; receive-only links need no timer."""
+        if self._ticker is None and not self._closed:
+            self._ticker = asyncio.create_task(
+                self._tick_loop(), name="lchp-udp-ticker"
+            )
 
     @property
     def closed(self) -> bool:
@@ -242,6 +254,7 @@ class UdpLink:
             frag_count=frag_count,
             payload=payload,
         )
+        self._ensure_ticker()
         self._unacked[seq] = _Sent(packet, time.monotonic())
         self.endpoint.send_packet(packet, self.addr)
 
@@ -263,6 +276,13 @@ class UdpLink:
                     self._cwnd = max(8, self._cwnd // 2)
                     self._rto = min(MAX_RTO, self._rto * 1.5)
                     for seq in sorted(expired)[: self._cwnd]:
+                        sent = self._unacked.get(seq)
+                        if sent is not None and sent.retries >= MAX_RETRIES:
+                            logger.info(
+                                "LCHP UDP peer %s stopped acknowledging; closing link", self.remote
+                            )
+                            asyncio.create_task(self.close())
+                            return
                         self._retransmit(seq)
                 if not self._unacked:
                     self._window_event.set()
@@ -277,6 +297,7 @@ class UdpEndpoint(asyncio.DatagramProtocol):
 
     def __init__(self, on_new_link: Callable[[UdpLink], Any] | None = None) -> None:
         self.transport: asyncio.DatagramTransport | None = None
+        self._source_counts: dict[str, int] = {}
         self._links: dict[int, UdpLink] = {}
         self._on_new_link = on_new_link
         self._pending_new: set[asyncio.Task] = set()
@@ -301,8 +322,13 @@ class UdpEndpoint(asyncio.DatagramProtocol):
             return
         if packet.flags & F_RST:
             return
+        # Only a handshake may create a link. Anything else is either for an
+        # established link (handled above) or unauthenticated noise.
+        if packet.frame_type != HELLO or not self._admit(addr[0]):
+            return
         link = UdpLink(self, addr, packet.conn_id)
         self._links[packet.conn_id] = link
+        self._track(addr[0])
         link.feed_packet(packet, addr)
         if self._on_new_link is not None:
             task = asyncio.create_task(self._dispatch_new(link), name="lchp-udp-accept")
@@ -330,10 +356,27 @@ class UdpEndpoint(asyncio.DatagramProtocol):
     def new_link(self, addr: tuple[str, int], conn_id: int) -> UdpLink:
         link = UdpLink(self, addr, conn_id)
         self._links[conn_id] = link
+        self._track(addr[0])
         return link
+
+    def _admit(self, host: str) -> bool:
+        if len(self._links) >= MAX_PREAUTH_LINKS:
+            return False
+        return self._source_counts.get(host, 0) < MAX_PREAUTH_PER_SOURCE
+
+    def _track(self, host: str) -> None:
+        self._source_counts[host] = self._source_counts.get(host, 0) + 1
+
+    def _untrack(self, host: str) -> None:
+        remaining = self._source_counts.get(host, 0) - 1
+        if remaining > 0:
+            self._source_counts[host] = remaining
+        else:
+            self._source_counts.pop(host, None)
 
     def remove(self, link: UdpLink) -> None:
         self._links.pop(link.conn_id, None)
+        self._untrack(link.addr[0])
 
     async def close(self) -> None:
         for link in list(self._links.values()):

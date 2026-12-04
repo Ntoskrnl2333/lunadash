@@ -29,8 +29,12 @@ services:
   enabled: ["control", "status", "ssh", "rdp", "file"]
   ssh_host: "127.0.0.1"
   ssh_port: 22
+  # Extra ports the panel may ask this agent to reach through the ssh service.
+  # Leave empty to allow only ssh_port itself (recommended).
+  ssh_allowed_ports: []
   rdp_host: "127.0.0.1"
   rdp_port: 3389
+  rdp_allowed_ports: []
   status_interval: 5
   file_roots: []            # e.g. ["C:\\Share", "D:\\Data"]; empty disables file service
   file_write: true

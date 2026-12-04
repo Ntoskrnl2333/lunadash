@@ -76,6 +76,15 @@ def _migrate_peers(conn) -> None:
         conn.exec_driver_sql("ALTER TABLE luna_peers ADD COLUMN dial BOOLEAN DEFAULT 1")
 
 
+def _migrate_users(conn) -> None:
+    rows = conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()
+    if not rows:
+        return
+    existing = {row[1] for row in rows}
+    if "token_version" not in existing:
+        conn.exec_driver_sql("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 0")
+
+
 def _migrate_sqlite() -> None:
     with engine.connect() as conn:
         rows = conn.exec_driver_sql("PRAGMA table_info(servers)").fetchall()
@@ -136,6 +145,7 @@ def _migrate_sqlite() -> None:
                 conn.exec_driver_sql(f"ALTER TABLE servers DROP COLUMN {legacy}")
 
         _migrate_peers(conn)
+        _migrate_users(conn)
         conn.commit()
 
 

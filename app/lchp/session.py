@@ -48,6 +48,8 @@ logger = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = 1
 DEFAULT_WINDOW = 256 * 1024
+STREAM_LIMIT = 256
+MAX_STREAM_WINDOW = 4 * DEFAULT_WINDOW
 MAX_DATA_CHUNK = 32 * 1024
 MAX_UDP_DATA_CHUNK = 1024
 HEARTBEAT = 5.0
@@ -143,6 +145,7 @@ class PeerConnection:
         self.bytes_out = 0
         self.closed = asyncio.Event()
         self._send_lock = asyncio.Lock()
+        self._stream_limit = STREAM_LIMIT
         self._streams: dict[int, Stream] = {}
         self._next_stream = 0
         self._stream_bit = 0 if local.node_id < peer.node_id else 1
@@ -228,7 +231,7 @@ class PeerConnection:
         ready = {
             "session_id": sid,
             "version": PROTOCOL_VERSION,
-            "stream_limit": 256,
+            "stream_limit": STREAM_LIMIT,
             "window": DEFAULT_WINDOW,
             "heartbeat": peer.keepalive,
             "services": list(local.services),
@@ -421,7 +424,11 @@ class PeerConnection:
         sid = int(data.get("stream_id", 0))
         service = str(data.get("service", ""))
         metadata = data.get("metadata") or {}
-        window = int(data.get("window", DEFAULT_WINDOW))
+        try:
+            window = int(data.get("window", DEFAULT_WINDOW))
+        except (TypeError, ValueError):
+            window = DEFAULT_WINDOW
+        window = max(1, min(MAX_STREAM_WINDOW, window))
         if sid in self._streams or sid == 0:
             await self._reject_stream(sid, "duplicate stream id")
             return
@@ -430,6 +437,9 @@ class PeerConnection:
             return
         if service not in self._services:
             await self._reject_stream(sid, f"service not allowed: {service}")
+            return
+        if len(self._streams) >= self._stream_limit:
+            await self._reject_stream(sid, "stream limit exceeded")
             return
         stream = Stream(self, sid, service, window)
         stream._opened.set_result(True)

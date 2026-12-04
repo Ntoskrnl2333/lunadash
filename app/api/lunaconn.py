@@ -73,6 +73,7 @@ def _authorize(server_id: int, token: str | None) -> tuple[int, Server | None]:
     try:
         claims = decode_token(token)
         user_id = int(claims["sub"])
+        token_version = int(claims.get("tv", 0))
     except (TokenError, KeyError, TypeError, ValueError):
         return WS_UNAUTHORIZED, None
 
@@ -81,6 +82,8 @@ def _authorize(server_id: int, token: str | None) -> tuple[int, Server | None]:
     with SessionLocal() as db:
         user = db.get(User, user_id)
         if user is None or not user.enabled:
+            return WS_UNAUTHORIZED, None
+        if token_version != int(getattr(user, "token_version", 0) or 0):
             return WS_UNAUTHORIZED, None
         server = db.get(Server, server_id)
         if server is None:

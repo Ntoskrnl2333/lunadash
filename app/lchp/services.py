@@ -222,9 +222,28 @@ async def _copy_reader_to_stream(reader: asyncio.StreamReader, stream: Stream) -
             await stream.close()
 
 
-def proxy_service(host: str, port: int):
+def proxy_service(host: str, port: int, allowed_ports: list[int] | None = None):
+    # The peer chooses the port in the OPEN metadata. Without an allowlist that
+    # turns "rdp" into "any loopback port", so only the configured port and the
+    # explicitly permitted extras may be reached.
+    allowed = {int(port)} | {int(p) for p in (allowed_ports or [])}
+
     async def handler(stream: Stream, metadata: dict[str, Any]) -> None:
-        target_port = int(metadata.get("port") or port)
+        try:
+            target_port = int(metadata.get("port") or port)
+        except (TypeError, ValueError):
+            target_port = port
+        if target_port not in allowed:
+            logger.warning(
+                "LCHP proxy refused port %s for %s:%s (allowed: %s)",
+                target_port,
+                host,
+                port,
+                sorted(allowed),
+            )
+            with contextlib.suppress(Exception):
+                await stream.close()
+            raise StreamError(f"不允许通过 {host} 访问端口 {target_port}")
         logger.info("LCHP proxy opening %s:%s for stream %s", host, target_port, stream.stream_id)
         try:
             reader, writer = await asyncio.wait_for(
@@ -449,8 +468,10 @@ def build_default_services(
     node_id: str,
     ssh_host: str = "127.0.0.1",
     ssh_port: int = 22,
+    ssh_allowed_ports: list[int] | None = None,
     rdp_host: str = "127.0.0.1",
     rdp_port: int = 3389,
+    rdp_allowed_ports: list[int] | None = None,
     file_roots: list[str] | None = None,
     file_write: bool = True,
     status_interval: float = 5.0,
@@ -458,8 +479,8 @@ def build_default_services(
     services: dict[str, Callable[[Stream, dict[str, Any]], Awaitable[None]]] = {
         "control": control_service(node_name, node_id),
         "status": status_service(status_interval),
-        "ssh": proxy_service(ssh_host, ssh_port),
-        "rdp": proxy_service(rdp_host, rdp_port),
+        "ssh": proxy_service(ssh_host, ssh_port, ssh_allowed_ports),
+        "rdp": proxy_service(rdp_host, rdp_port, rdp_allowed_ports),
     }
     if file_roots:
         services["file"] = FileService(file_roots, allow_write=file_write).handle

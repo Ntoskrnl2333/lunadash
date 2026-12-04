@@ -23,7 +23,10 @@ if str(ROOT) not in sys.path:
 from app.lchp import LocalIdentity, PeerConfig, PeerSupervisor, PeerError  # noqa: E402
 from app.lchp.crc32c import crc32c  # noqa: E402
 from app.lchp.protocol import (  # noqa: E402
+    F_DATA,
+    HELLO,
     Frame,
+    json_bytes,
     ProtocolError,
     TcpFrameDecoder,
     UdpPacket,
@@ -324,6 +327,59 @@ async def test_reverse_only() -> None:
         await stop_peers(a, b)
 
 
+async def test_udp_admission() -> None:
+    print("== UDP pre-auth admission ==")
+    from app.lchp.udp import MAX_PREAUTH_LINKS, MAX_PREAUTH_PER_SOURCE, UdpEndpoint
+
+    stop = asyncio.Event()
+
+    async def on_new(link):
+        await stop.wait()
+
+    endpoint = UdpEndpoint(on_new)
+    addr = ("127.0.0.1", 5555)
+    try:
+        data_only = UdpPacket(conn_id=0xAA01, flags=F_DATA, frame_type=0x13, payload=b"x")
+        endpoint.datagram_received(data_only.encode(), addr)
+        await asyncio.sleep(0.02)
+        check("non-HELLO datagram creates no link", len(endpoint._links) == 0, str(len(endpoint._links)))
+
+        for index in range(MAX_PREAUTH_PER_SOURCE * 4):
+            hello = UdpPacket(
+                conn_id=0xBB00 + index,
+                flags=0,
+                frame_type=HELLO,
+                payload=json_bytes({"version": 1, "node_id": f"n{index}", "nonce": "deadbeef"}),
+            )
+            endpoint.datagram_received(hello.encode(), addr)
+        await asyncio.sleep(0.1)
+        admitted = len(endpoint._links)
+        check(
+            "per-source cap bounds admitted links",
+            1 <= admitted <= MAX_PREAUTH_PER_SOURCE,
+            str(admitted),
+        )
+        check("global cap exceeds per-source cap", MAX_PREAUTH_LINKS > MAX_PREAUTH_PER_SOURCE)
+
+        other = UdpPacket(
+            conn_id=0xCC00,
+            flags=0,
+            frame_type=HELLO,
+            payload=json_bytes({"version": 1, "node_id": "other", "nonce": "cafebabe"}),
+        )
+        endpoint.datagram_received(other.encode(), ("127.0.0.2", 5555))
+        await asyncio.sleep(0.1)
+        check(
+            "second source gets its own budget",
+            len(endpoint._links) == admitted + 1,
+            str(len(endpoint._links)),
+        )
+    finally:
+        stop.set()
+        await asyncio.gather(*list(endpoint._pending_new), return_exceptions=True)
+        await endpoint.close()
+
+
 async def test_handshake_reject() -> None:
     print("== authentication rejection ==")
     a = PeerSupervisor(LocalIdentity("bad-a", "A", "dash"), "127.0.0.1", 19161)
@@ -345,6 +401,7 @@ async def main() -> int:
     test_wire()
     await test_tcp()
     await test_udp()
+    await test_udp_admission()
     await test_loss()
     await test_retry()
     await test_file()

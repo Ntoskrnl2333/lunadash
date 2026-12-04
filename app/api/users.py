@@ -88,6 +88,8 @@ def update_user(
 
     if payload.password is not None:
         u.password_hash = hash_password(payload.password)
+        # A password reset must evict anyone holding an older token.
+        u.token_version = int(getattr(u, "token_version", 0) or 0) + 1
     if payload.role is not None:
         if payload.role not in {"admin", "operator"}:
             raise HTTPException(status_code=422, detail="role 必须为 admin/operator")
@@ -96,6 +98,8 @@ def update_user(
         u.role = payload.role
     if payload.enabled is not None:
         u.enabled = payload.enabled
+        if not payload.enabled:
+            u.token_version = int(getattr(u, "token_version", 0) or 0) + 1
     if payload.server_ids is not None:
         u.servers = list(db.scalars(select(Server).where(Server.id.in_(payload.server_ids))).all())
     db.commit()

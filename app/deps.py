@@ -29,9 +29,16 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
         claims = decode_token(token)
     except TokenError as exc:
         raise _unauthorized(str(exc)) from exc
-    user = db.get(User, int(claims["sub"]))
+    try:
+        user_id = int(claims["sub"])
+        token_version = int(claims.get("tv", 0))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise _unauthorized("无效的登录凭据") from exc
+    user = db.get(User, user_id)
     if user is None or not user.enabled:
         raise _unauthorized("用户不存在或已禁用")
+    if token_version != int(getattr(user, "token_version", 0) or 0):
+        raise _unauthorized("登录已失效，请重新登录")
     return user
 
 

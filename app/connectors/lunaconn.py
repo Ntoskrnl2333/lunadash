@@ -39,7 +39,7 @@ from .lunaconn_demo import DemoDesktopSession
 logger = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT = 25.0
-FIRST_FRAME_TIMEOUT = 15.0
+FIRST_FRAME_TIMEOUT = 45.0
 PNG_AREA_THRESHOLD = 180_000  # lossless for text-sized regions
 
 # Browser KeyboardEvent.code -> (PC/AT set-1 scan code, is_extended)
@@ -345,7 +345,10 @@ class RDPDesktopSession:
         target = RDPTarget(
             ip=host,
             port=port,
-            hostname=remote_host,
+            # Through the LCHP loopback tunnel the TCP peer is 127.0.0.1.
+            # Aardwolf's TLS/negotiation path needs this to match the socket;
+            # the original server.host is only used for display/credentials.
+            hostname=host,
             timeout=10,
             domain=domain,
             unsafe_ssl=bool(getattr(self.server, "rdp_ignore_cert", True)),

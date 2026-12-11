@@ -362,3 +362,9 @@ body {
   resize: none; border: 0; padding: 0; background: transparent; color: transparent;
 }
 .instances-table .btn-group .btn { padding-left: 0.4rem; padding-right: 0.4rem; }
+
+/* xterm.js SSH terminal */
+.ssh-screen { padding: 0; overflow: hidden; white-space: normal; }
+.ssh-screen .xterm { height: 100%; padding: 6px 8px; }
+.ssh-screen .xterm-viewport { background: #05080d !important; }
+.ssh-screen .xterm-screen { height: 100%; }

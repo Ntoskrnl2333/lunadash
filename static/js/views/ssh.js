@@ -1,40 +1,15 @@
-// Basic interactive SSH terminal over the LCHP ssh WebSocket.
+// Interactive SSH terminal over the LCHP ssh WebSocket.
+// xterm.js handles ANSI colors, CR/LF/backspace, UTF-8 decoding and paste.
 
 import { el, escapeHtml, showToast } from "../common.js";
-
-const KEY_SEQUENCES = {
-  Enter: "\r",
-  NumpadEnter: "\r",
-  Backspace: "\x7f",
-  Tab: "\t",
-  Escape: "\x1b",
-  ArrowUp: "\x1b[A",
-  ArrowDown: "\x1b[B",
-  ArrowRight: "\x1b[C",
-  ArrowLeft: "\x1b[D",
-  Home: "\x1b[H",
-  End: "\x1b[F",
-  PageUp: "\x1b[5~",
-  PageDown: "\x1b[6~",
-  Insert: "\x1b[2~",
-  Delete: "\x1b[3~",
-  F1: "\x1bOP", F2: "\x1bOQ", F3: "\x1bOR", F4: "\x1bOS",
-  F5: "\x1b[15~", F6: "\x1b[17~", F7: "\x1b[18~", F8: "\x1b[19~",
-  F9: "\x1b[20~", F10: "\x1b[21~", F11: "\x1b[23~", F12: "\x1b[24~",
-};
-
-function stripAnsi(text) {
-  return text
-    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
-    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
-    .replace(/\x1b[()][A-Za-z0-9]/g, "")
-    .replace(/\x1b[@-_]/g, "")
-    .replace(/\r/g, "");
-}
 
 export function openSshTerminal(server) {
   const root = document.getElementById("modal-root");
   if (!root || !server) return null;
+  if (typeof window.Terminal !== "function") {
+    showToast("终端组件未加载，请刷新页面", "danger");
+    return null;
+  }
   const wrap = document.createElement("div");
   wrap.className = "modal fade";
   wrap.tabIndex = -1;
@@ -45,70 +20,98 @@ export function openSshTerminal(server) {
           <div class="d-flex align-items-center gap-2">
             <span class="status-dot pending" data-ssh-dot></span>
             <strong class="text-light">${escapeHtml(server.name)} · SSH</strong>
-            <span class="badge text-bg-secondary font-monospace">${escapeHtml(server.host || "")}:${server.ssh_port || 22}</span>
+            <span class="badge text-bg-secondary font-monospace">${escapeHtml(server.host || server.peer?.endpoints?.[0] || "LunaConn")}:${server.ssh_port || 22}</span>
             <span class="small text-secondary" data-ssh-status>连接中…</span>
           </div>
           <div class="d-flex gap-2">
             <button class="btn btn-sm btn-outline-light" data-ssh-reconnect title="重新连接"><i class="bi bi-arrow-repeat"></i></button>
-            <button class="btn btn-sm btn-outline-light" data-ssh-copy title="复制全部输出"><i class="bi bi-clipboard"></i></button>
+            <button class="btn btn-sm btn-outline-light" data-ssh-copy title="复制选中内容"><i class="bi bi-clipboard"></i></button>
             <button class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="关闭"></button>
           </div>
         </div>
         <div class="modal-body p-0 position-relative">
-          <pre class="ssh-screen mb-0" data-ssh-screen tabindex="0"></pre>
-          <textarea class="ssh-input" data-ssh-input autocomplete="off" autocorrect="off"
-                    autocapitalize="off" spellcheck="false" aria-label="SSH 输入"></textarea>
+          <div class="ssh-screen" data-ssh-screen></div>
         </div>
         <div class="modal-footer py-1 bg-dark border-secondary">
-          <span class="small text-secondary">点击终端区域输入 · Ctrl+C / Ctrl+D 等组合键会发送到远端 · Esc 用于终端</span>
+          <span class="small text-secondary">支持 ANSI 颜色 / UTF-8 / 方向键 / Ctrl+C · 右键或 Ctrl+Shift+V 粘贴</span>
         </div>
       </div>
     </div>`;
   root.append(wrap);
   const modal = new bootstrap.Modal(wrap, { backdrop: "static", keyboard: false });
   const screen = wrap.querySelector("[data-ssh-screen]");
-  const input = wrap.querySelector("[data-ssh-input]");
   const statusEl = wrap.querySelector("[data-ssh-status]");
   const dot = wrap.querySelector("[data-ssh-dot]");
-  const decoder = new TextDecoder("utf-8");
+  const encoder = new TextEncoder();
   let ws = null;
-  let output = "";
   let closed = false;
   let pingTimer = null;
   let generation = 0;
+  let term = null;
+  let opened = false;
+  let resizeObserver = null;
 
   function setStatus(text, kind = "pending") {
     statusEl.textContent = text;
     dot.className = `status-dot ${kind}`;
   }
 
-  function render() {
-    const value = stripAnsi(output).slice(-200000);
-    screen.textContent = value;
-    screen.scrollTop = screen.scrollHeight;
+  function createTerminal() {
+    if (term) return;
+    term = new window.Terminal({
+      cursorBlink: true,
+      cursorStyle: "block",
+      fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, "Microsoft YaHei UI", monospace',
+      fontSize: 13,
+      lineHeight: 1.15,
+      scrollback: 5000,
+      convertEol: false,
+      allowTransparency: true,
+      theme: {
+        background: "#05080d",
+        foreground: "#d7e2f0",
+        cursor: "#8ec5ff",
+        selectionBackground: "#264f78",
+        black: "#0b0f14", red: "#ff6b6b", green: "#7ee787", yellow: "#e3b341",
+        blue: "#79c0ff", magenta: "#d2a8ff", cyan: "#56d4dd", white: "#d7e2f0",
+        brightBlack: "#6e7681", brightRed: "#ffa198", brightGreen: "#aff5b4",
+        brightYellow: "#f2cc60", brightBlue: "#a5d6ff", brightMagenta: "#e2c5ff",
+        brightCyan: "#9ae6ec", brightWhite: "#ffffff",
+      },
+    });
+    term.open(screen);
+    term.onData((data) => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(encoder.encode(data));
+    });
+    term.onResize(({ cols, rows }) => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "resize", cols, rows }));
+      }
+    });
+    opened = true;
   }
 
   function fit() {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    const cols = Math.max(40, Math.min(240, Math.floor(screen.clientWidth / 8.2)));
-    const rows = Math.max(10, Math.min(80, Math.floor(screen.clientHeight / 18)));
-    ws.send(JSON.stringify({ type: "resize", cols, rows }));
-  }
-
-  function sendBytes(value) {
-    if (!ws || ws.readyState !== WebSocket.OPEN || !value) return;
-    ws.send(new TextEncoder().encode(value));
+    if (!term || !opened) return;
+    const width = Math.max(320, screen.clientWidth);
+    const height = Math.max(200, screen.clientHeight);
+    const cols = Math.max(40, Math.min(260, Math.floor((width - 12) / 8.1)));
+    const rows = Math.max(10, Math.min(100, Math.floor((height - 8) / 17)));
+    term.resize(cols, rows);
   }
 
   function connect() {
     if (closed) return;
     generation += 1;
     const current = generation;
-    output = "";
-    render();
     setStatus("连接中…", "pending");
     if (ws) {
       try { ws.close(); } catch { /* ignore */ }
+    }
+    if (term) {
+      term.reset();
+      term.clear();
     }
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${window.location.host}/ws/servers/${server.id}/ssh`);
@@ -117,7 +120,7 @@ export function openSshTerminal(server) {
       if (current !== generation) return;
       setStatus("已连接，等待 shell…", "pending");
       fit();
-      input.focus();
+      term?.focus();
     };
     ws.onmessage = (event) => {
       if (current !== generation) return;
@@ -127,20 +130,17 @@ export function openSshTerminal(server) {
           if (message.type === "ready") {
             setStatus("已连接", "on");
             fit();
+            term?.focus();
           } else if (message.type === "error") {
             setStatus("连接失败", "off");
             showToast(message.message || "SSH 连接失败", "danger");
-          } else if (message.type === "pong") {
-            // latency could be displayed later
           } else if (message.type === "exit") {
             setStatus("会话已结束", "off");
           }
         } catch { /* ignore */ }
         return;
       }
-      output += decoder.decode(new Uint8Array(event.data), { stream: true });
-      if (output.length > 260000) output = output.slice(-200000);
-      render();
+      if (term) term.write(new Uint8Array(event.data));
     };
     ws.onerror = () => {
       if (current === generation) setStatus("连接出错", "off");
@@ -151,56 +151,35 @@ export function openSshTerminal(server) {
     };
     if (pingTimer) clearInterval(pingTimer);
     pingTimer = setInterval(() => {
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "ping", t: Date.now() }));
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "ping", t: Date.now() }));
+      }
     }, 5000);
   }
 
-  input.addEventListener("keydown", (event) => {
-    if (event.isComposing) return;
-    if (event.ctrlKey && event.key.length === 1) {
-      event.preventDefault();
-      sendBytes(String.fromCharCode(event.key.toUpperCase().charCodeAt(0) - 64));
-      return;
-    }
-    if (event.metaKey) return;
-    const sequence = KEY_SEQUENCES[event.code];
-    if (sequence) {
-      event.preventDefault();
-      sendBytes((event.altKey ? "\x1b" : "") + sequence);
-      return;
-    }
-    if (event.key.length === 1) {
-      event.preventDefault();
-      sendBytes((event.altKey ? "\x1b" : "") + event.key);
-    }
-  });
-
-  input.addEventListener("compositionend", (event) => {
-    sendBytes(event.data || "");
-    input.value = "";
-  });
-
-  input.addEventListener("paste", (event) => {
-    const text = event.clipboardData?.getData("text/plain");
-    if (text) {
-      event.preventDefault();
-      sendBytes(text);
-    }
-  });
-
-  screen.addEventListener("click", () => input.focus());
   wrap.querySelector("[data-ssh-reconnect]").addEventListener("click", connect);
   wrap.querySelector("[data-ssh-copy]").addEventListener("click", async () => {
+    if (!term) return;
+    const selection = term.getSelection();
+    if (!selection) {
+      showToast("请先在终端里选中文本", "warning");
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(stripAnsi(output));
-      showToast("终端输出已复制", "success");
+      await navigator.clipboard.writeText(selection);
+      term.clearSelection();
+      showToast("已复制", "success");
     } catch {
       showToast("复制失败，浏览器不允许访问剪贴板", "warning");
     }
   });
   wrap.addEventListener("shown.bs.modal", () => {
-    screen.focus();
+    createTerminal();
+    fit();
+    term.focus();
     connect();
+    resizeObserver = new ResizeObserver(() => fit());
+    resizeObserver.observe(screen);
   }, { once: true });
   wrap.addEventListener("hidden.bs.modal", () => {
     closed = true;
@@ -209,10 +188,12 @@ export function openSshTerminal(server) {
     if (ws) {
       try { ws.close(); } catch { /* ignore */ }
     }
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+    term?.dispose();
+    term = null;
     wrap.remove();
   }, { once: true });
-  window.addEventListener("resize", fit);
   modal.show();
   return { modal, element: wrap, reconnect: connect };
 }
-

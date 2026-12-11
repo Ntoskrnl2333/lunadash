@@ -122,11 +122,42 @@ async def ssh_websocket(websocket: WebSocket, server_id: int) -> None:
             ),
             timeout=20,
         )
-        process = await conn.create_process(
-            term_type="xterm-256color",
-            term_size=(100, 30),
-            encoding=None,
-        )
+        command = "powershell.exe -NoLogo" if server.kind == "windows" else None
+        try:
+            if command:
+                process = await conn.create_process(
+                    command,
+                    term_type="xterm-256color",
+                    term_size=(100, 30),
+                    encoding=None,
+                )
+            else:
+                process = await conn.create_process(
+                    term_type="xterm-256color",
+                    term_size=(100, 30),
+                    encoding=None,
+                )
+        except Exception:
+            # Older Windows images may not expose powershell.exe over SSH;
+            # fall back to the configured default shell.
+            process = await conn.create_process(
+                term_type="xterm-256color",
+                term_size=(100, 30),
+                encoding=None,
+            )
+        if server.kind == "windows":
+            # Windows OpenSSH defaults to the OEM code page (936 on Chinese
+            # systems); force UTF-8 before sending the ready message so the
+            # browser and xterm decode Chinese output correctly.
+            bootstrap = (
+                "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+                "$OutputEncoding=[Text.Encoding]::UTF8;"
+                "chcp 65001 | Out-Null;"
+                "if (Get-Variable PSStyle -ErrorAction SilentlyContinue) "
+                "{ $PSStyle.OutputRendering='Ansi' };"
+                "Clear-Host\r"
+            )
+            process.stdin.write(bootstrap.encode("utf-8"))
         await websocket.send_text(
             json.dumps(
                 {

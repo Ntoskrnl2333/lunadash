@@ -1,0 +1,6 @@
+# LunaConn agent (sub-machine) runtime.
+# Installed by `python install.py client`; the panel itself needs requirements.txt.
+
+cryptography>=42
+PyYAML>=6.0
+psutil>=5.9

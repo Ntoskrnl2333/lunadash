@@ -28,6 +28,24 @@
 
 *真实 Windows 10 Pro VM 通过 LunaConn 在浏览器中显示（架构升级前截图；RDP 画面链路仍然保留）。*
 
+## 安装（交互式）
+
+仓库自带零依赖安装器（只需 Python 3.11+），引导完成服务端与子机配置：
+
+```bash
+python install.py            # 交互式菜单
+python install.py server     # 控制机：面板
+python install.py client     # 目标机：LunaConn agent
+```
+
+Windows 可双击 `install.bat`，Linux/macOS 可用 `bash install.sh`。
+
+安装器会创建虚拟环境、安装依赖、下载前端资源、生成 `.env` / `lunaconn.yaml`、
+生成 systemd / Windows 自启动脚本，并在安装后执行启动自检。重复运行会进入更新模式，
+保留 JWT 密钥、子机 `node_id` 和 PSK。
+
+完整参数、服务管理与故障排查见 [docs/installer.md](docs/installer.md)。
+
 ## 快速开始
 
 ```bash
@@ -87,8 +105,12 @@ app/lchp/             LCHP 协议、TCP/UDP carrier、Supervisor、服务、Luna
 app/connectors/       LunaConn RDP 会话 + 演示桌面
 agents/               lunaconn_agent.py（子机 agent）
 static/               前端：LunaConn 网络/文件/SSH/远程桌面
-scripts/              start.* / test_lchp.py / test_lunaconn.py / e2e_smoke.py
-docs/                 lunaconn.md / lunaconn-hybrid-protocol.md
+scripts/              start.* / test_lchp.py / test_lunaconn.py / test_installer.py / e2e_*.py
+install.py            交互式安装器入口（server / client）
+installer/            安装器实现（cli / ui / server / client / service_assets）
+requirements-agent.txt 子机最小依赖：cryptography / PyYAML / psutil
+deploy/               安装器生成的自启动与服务脚本（不入库）
+docs/                 lunaconn.md / lunaconn-hybrid-protocol.md / installer.md
 data/                 运行时状态（SQLite + 加密凭据库 + lunaconn-node.json），不入库
 ```
 
@@ -107,6 +129,9 @@ data/                 运行时状态（SQLite + 加密凭据库 + lunaconn-node
 | `LUNADASH_LCHP_PORT` | `17890` | LCHP 混合业务端口（TCP/UDP 同号） |
 | `LUNADASH_LCHP_RETRY` | `10` | peer 默认重试间隔（秒） |
 | `LUNADASH_LCHP_ENABLED` | `1` | 是否启动 LCHP 运行时 |
+| `LUNADASH_ENV_FILE` | `<repo>/.env` | 环境变量文件路径；文件不存在则忽略 |
+
+> `.env` 由 `python install.py server` 生成，启动时自动加载；已存在的真实环境变量优先。
 
 ## 安全模型
 
@@ -122,6 +147,9 @@ data/                 运行时状态（SQLite + 加密凭据库 + lunaconn-node
 ## 测试
 
 ```bash
+# 安装器（dotenv/配置生成/dry-run/更新）
+.venv\Scripts\python.exe scripts\test_installer.py
+
 # 协议/传输/服务（无需数据库）
 .venv\Scripts\python.exe scripts\test_lchp.py
 
@@ -151,4 +179,5 @@ $env:LUNADASH_E2E_BASE = "http://127.0.0.1:8899"
 - [x] M1：实例浏览、用户/授权、凭据库
 - [x] v2：LunaConn 内置远程桌面（真实 RDP + 演示桌面）
 - [x] v3：LCHP 混合端口、双向建连、多流、UDP 可靠层、状态/SSH/文件、peer UI
+- [x] 安装器：`install.py` 交互式 server/client、`.env` 自动加载、systemd/Windows 自启动
 - [ ] 后续：XOR FEC、大文件分片、完整 xterm 仿真、告警/审计
